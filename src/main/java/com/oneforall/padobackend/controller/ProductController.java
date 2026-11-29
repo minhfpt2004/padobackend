@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
@@ -26,8 +27,8 @@ public class ProductController {
     }
 
     @GetMapping
-    List<ProductResponse> findAll() {
-        return productService.findAll();
+    List<ProductResponse> findAll(Authentication authentication) {
+        return productService.findAll(viewerEmail(authentication));
     }
 
     @GetMapping("/nearby")
@@ -35,14 +36,16 @@ public class ProductController {
             @RequestParam double latitude,
             @RequestParam double longitude,
             @RequestParam(defaultValue = "20") double radiusKm,
-            @RequestParam(defaultValue = "20") int limit
+            @RequestParam(defaultValue = "20") int limit,
+            Authentication authentication
     ) {
-        return productService.findNearby(latitude, longitude, radiusKm, limit);
+        return productService.findNearby(
+                latitude, longitude, radiusKm, limit, viewerEmail(authentication));
     }
 
     @GetMapping("/{id}")
-    ProductResponse findById(@PathVariable Long id) {
-        return productService.findById(id);
+    ProductResponse findById(@PathVariable Long id, Authentication authentication) {
+        return productService.findById(id, viewerEmail(authentication));
     }
 
     @GetMapping("/mine")
@@ -93,5 +96,13 @@ public class ProductController {
     ResponseEntity<Void> delete(@PathVariable Long id, Authentication authentication) {
         productService.delete(id, authentication.getName());
         return ResponseEntity.noContent().build();
+    }
+
+    private String viewerEmail(Authentication authentication) {
+        if (authentication == null || !authentication.isAuthenticated()
+                || authentication instanceof AnonymousAuthenticationToken) {
+            return null;
+        }
+        return authentication.getName();
     }
 }

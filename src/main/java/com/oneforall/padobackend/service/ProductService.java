@@ -36,49 +36,57 @@ public class ProductService {
     private final UserRepository users;
     private final OrderRepository orders;
     private final FavoriteRepository favorites;
+    private final ProductResponseAssembler responseAssembler;
     private final AuditService auditService;
 
     public ProductService(ProductRepository products, UserRepository users, OrderRepository orders,
-                          FavoriteRepository favorites, AuditService auditService) {
+                          FavoriteRepository favorites, ProductResponseAssembler responseAssembler,
+                          AuditService auditService) {
         this.products = products;
         this.users = users;
         this.orders = orders;
         this.favorites = favorites;
+        this.responseAssembler = responseAssembler;
         this.auditService = auditService;
     }
 
     @Transactional(readOnly = true)
-    public List<ProductResponse> findAll() {
-        return products.findAllPublic(ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED).stream()
-                .map(this::response).toList();
+    public List<ProductResponse> findAll(String viewerEmail) {
+        List<Product> visible = products.findAllPublic(
+                ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED);
+        return responseAssembler.toResponses(visible, viewerEmail);
     }
 
     @Transactional(readOnly = true)
-    public List<ProductResponse> findNearby(double latitude, double longitude, double radiusKm, int limit) {
+    public List<ProductResponse> findNearby(double latitude, double longitude, double radiusKm,
+                                            int limit, String viewerEmail) {
         validateNearbyRequest(latitude, longitude, radiusKm, limit);
-        return products.findAllPublic(ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED).stream()
+        List<Product> nearby = products.findAllPublic(
+                        ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED).stream()
                 .filter(product -> product.getLatitude() != null && product.getLongitude() != null)
                 .map(product -> new ProductDistance(product, distanceKm(
                         latitude, longitude, product.getLatitude(), product.getLongitude())))
                 .filter(item -> item.distanceKm() <= radiusKm)
                 .sorted(Comparator.comparingDouble(ProductDistance::distanceKm))
                 .limit(limit)
-                .map(item -> response(item.product()))
+                .map(ProductDistance::product)
                 .toList();
+        return responseAssembler.toResponses(nearby, viewerEmail);
     }
 
     @Transactional(readOnly = true)
-    public ProductResponse findById(Long id) {
+    public ProductResponse findById(Long id, String viewerEmail) {
         Product product = products.findVisibleDetailById(
                         id, PUBLIC_DETAIL_STATUSES, ProductModerationStatus.APPROVED)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
-        return response(product);
+        return responseAssembler.toResponse(product, viewerEmail);
     }
 
     @Transactional(readOnly = true)
     public List<ProductResponse> findMine(String email) {
         User user = requireUser(email);
-        return products.findByOwnerIdOrderByCreatedAtDesc(user.getId()).stream().map(this::response).toList();
+        return responseAssembler.toResponses(
+                products.findByOwnerIdOrderByCreatedAtDesc(user.getId()), email);
     }
 
     @Transactional
@@ -104,7 +112,7 @@ public class ProductService {
                 : AuditEventType.PRODUCT_CREATED;
         auditService.recordSuccess(eventType, actor,
                 AuditTargetType.PRODUCT, saved.getId(), productMetadata(saved));
-        return response(saved);
+        return responseAssembler.toResponse(saved, email);
     }
 
     @Transactional
@@ -121,7 +129,7 @@ public class ProductService {
         Product saved = products.save(product);
         auditService.recordSuccess(AuditEventType.PRODUCT_UPDATED, actor,
                 AuditTargetType.PRODUCT, saved.getId(), productMetadata(saved));
-        return response(saved);
+        return responseAssembler.toResponse(saved, email);
     }
 
     @Transactional
@@ -180,10 +188,6 @@ public class ProductService {
         product.getImages().addAll(request.images());
         product.getDeliveryOptions().clear();
         product.getDeliveryOptions().addAll(request.deliveryOptions());
-    }
-
-    private ProductResponse response(Product product) {
-        return ProductResponse.from(product);
     }
 
     private Map<String, Object> productMetadata(Product product) {

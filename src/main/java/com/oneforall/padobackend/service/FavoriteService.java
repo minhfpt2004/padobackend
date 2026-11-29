@@ -21,6 +21,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class FavoriteService {
@@ -32,11 +33,14 @@ public class FavoriteService {
     private final FavoriteRepository favorites;
     private final ProductRepository products;
     private final UserRepository users;
+    private final ProductResponseAssembler responseAssembler;
 
-    public FavoriteService(FavoriteRepository favorites, ProductRepository products, UserRepository users) {
+    public FavoriteService(FavoriteRepository favorites, ProductRepository products,
+                           UserRepository users, ProductResponseAssembler responseAssembler) {
         this.favorites = favorites;
         this.products = products;
         this.users = users;
+        this.responseAssembler = responseAssembler;
     }
 
     @Transactional
@@ -75,13 +79,15 @@ public class FavoriteService {
 
     @Transactional(readOnly = true)
     public FavoritePageResponse list(String email, int page, int size) {
-        User user = requireUser(email);
-        Page<FavoriteItemResponse> result = favorites.findVisibleByUserId(
-                        user.getId(), PUBLIC_DETAIL_STATUSES, ProductModerationStatus.APPROVED,
-                        PageRequest.of(page, size, NEWEST_FIRST))
-                .map(favorite -> new FavoriteItemResponse(
-                        favorite.getCreatedAt(), ProductResponse.from(favorite.getProduct())));
-        return FavoritePageResponse.from(result);
+        Page<Favorite> favoritesPage = favorites.findVisibleByUserEmail(
+                email, PUBLIC_DETAIL_STATUSES, ProductModerationStatus.APPROVED,
+                PageRequest.of(page, size, NEWEST_FIRST));
+        Map<Long, ProductResponse> productResponses = responseAssembler.toResponseMap(
+                favoritesPage.getContent().stream().map(Favorite::getProduct).toList(), email);
+        Page<FavoriteItemResponse> responsePage = favoritesPage.map(favorite ->
+                new FavoriteItemResponse(favorite.getCreatedAt(),
+                        productResponses.get(favorite.getProduct().getId())));
+        return FavoritePageResponse.from(responsePage);
     }
 
     private FavoriteStateResponse state(Long productId, boolean favorited) {

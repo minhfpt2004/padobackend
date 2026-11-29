@@ -30,13 +30,17 @@ public class ProductListingLifecycleService {
     private final ProductRepository products;
     private final UserRepository users;
     private final OrderRepository orders;
+    private final ProductResponseAssembler responseAssembler;
     private final AuditService auditService;
 
     public ProductListingLifecycleService(ProductRepository products, UserRepository users,
-                                          OrderRepository orders, AuditService auditService) {
+                                          OrderRepository orders,
+                                          ProductResponseAssembler responseAssembler,
+                                          AuditService auditService) {
         this.products = products;
         this.users = users;
         this.orders = orders;
+        this.responseAssembler = responseAssembler;
         this.auditService = auditService;
     }
 
@@ -97,7 +101,7 @@ public class ProductListingLifecycleService {
         }
 
         Product saved = applyTransition(product, actor, transition, Instant.now(), null);
-        return ProductResponse.from(saved);
+        return responseAssembler.toResponse(saved, actorEmail);
     }
 
     private void transitionForOrder(Long productId, Long orderId, User actor, Instant changedAt,

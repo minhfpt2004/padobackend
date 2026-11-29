@@ -12,6 +12,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 
 public interface FavoriteRepository extends JpaRepository<Favorite, Long> {
@@ -21,16 +22,29 @@ public interface FavoriteRepository extends JpaRepository<Favorite, Long> {
 
     long countByProductId(Long productId);
 
+    @Query("""
+            select favorite.product.id as productId,
+                   count(favorite.id) as favoriteCount,
+                   sum(case when lower(favorite.user.email) = lower(:viewerEmail) then 1 else 0 end)
+                       as viewerFavoriteCount
+            from Favorite favorite
+            where favorite.product.id in :productIds
+            group by favorite.product.id
+            """)
+    List<FavoriteProductSummary> summarizeByProductIds(
+            @Param("productIds") Collection<Long> productIds,
+            @Param("viewerEmail") String viewerEmail);
+
     @EntityGraph(attributePaths = {"product", "product.owner"})
     @Query("""
             select favorite from Favorite favorite
-            where favorite.user.id = :userId
+            where lower(favorite.user.email) = lower(:userEmail)
               and favorite.product.listingStatus in :listingStatuses
               and favorite.product.moderationStatus = :moderationStatus
               and favorite.product.moderationHidden = false
             """)
-    Page<Favorite> findVisibleByUserId(
-            @Param("userId") Long userId,
+    Page<Favorite> findVisibleByUserEmail(
+            @Param("userEmail") String userEmail,
             @Param("listingStatuses") Collection<ListingStatus> listingStatuses,
             @Param("moderationStatus") ProductModerationStatus moderationStatus,
             Pageable pageable);
