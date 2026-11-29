@@ -40,6 +40,14 @@ public final class ListingLifecyclePolicy {
         return isPubliclyVisible(status, moderationStatus);
     }
 
+    public static boolean isPublicDetailVisible(ListingStatus status,
+                                                ProductModerationStatus moderationStatus) {
+        return (status == ListingStatus.PUBLISHED
+                || status == ListingStatus.RESERVED
+                || status == ListingStatus.SOLD)
+                && moderationStatus == ProductModerationStatus.APPROVED;
+    }
+
     public static boolean isOwnerEditable(ListingStatus status) {
         return status == ListingStatus.DRAFT
                 || status == ListingStatus.PUBLISHED

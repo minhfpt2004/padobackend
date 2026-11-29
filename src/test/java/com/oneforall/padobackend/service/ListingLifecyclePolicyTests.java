@@ -62,6 +62,19 @@ class ListingLifecyclePolicyTests {
     }
 
     @Test
+    void publicDetailAlsoAllowsApprovedReservedAndSoldListings() {
+        for (ListingStatus status : ListingStatus.values()) {
+            boolean expected = status == ListingStatus.PUBLISHED
+                    || status == ListingStatus.RESERVED
+                    || status == ListingStatus.SOLD;
+            assertThat(ListingLifecyclePolicy.isPublicDetailVisible(
+                    status, ProductModerationStatus.APPROVED)).isEqualTo(expected);
+            assertThat(ListingLifecyclePolicy.isPublicDetailVisible(
+                    status, ProductModerationStatus.REJECTED)).isFalse();
+        }
+    }
+
+    @Test
     void identifiesOwnerEditableAndTerminalStates() {
         assertThat(ListingLifecyclePolicy.isOwnerEditable(ListingStatus.DRAFT)).isTrue();
         assertThat(ListingLifecyclePolicy.isOwnerEditable(ListingStatus.PUBLISHED)).isTrue();

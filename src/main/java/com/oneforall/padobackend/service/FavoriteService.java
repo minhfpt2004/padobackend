@@ -1,0 +1,95 @@
+package com.oneforall.padobackend.service;
+
+import com.oneforall.padobackend.dto.FavoriteItemResponse;
+import com.oneforall.padobackend.dto.FavoritePageResponse;
+import com.oneforall.padobackend.dto.FavoriteStateResponse;
+import com.oneforall.padobackend.dto.ProductResponse;
+import com.oneforall.padobackend.entity.Favorite;
+import com.oneforall.padobackend.entity.ListingStatus;
+import com.oneforall.padobackend.entity.Product;
+import com.oneforall.padobackend.entity.ProductModerationStatus;
+import com.oneforall.padobackend.entity.User;
+import com.oneforall.padobackend.exception.ConflictException;
+import com.oneforall.padobackend.exception.ResourceNotFoundException;
+import com.oneforall.padobackend.repository.FavoriteRepository;
+import com.oneforall.padobackend.repository.ProductRepository;
+import com.oneforall.padobackend.repository.UserRepository;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
+
+@Service
+public class FavoriteService {
+    private static final List<ListingStatus> PUBLIC_DETAIL_STATUSES =
+            List.of(ListingStatus.PUBLISHED, ListingStatus.RESERVED, ListingStatus.SOLD);
+    private static final Sort NEWEST_FIRST = Sort.by(
+            Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
+
+    private final FavoriteRepository favorites;
+    private final ProductRepository products;
+    private final UserRepository users;
+
+    public FavoriteService(FavoriteRepository favorites, ProductRepository products, UserRepository users) {
+        this.favorites = favorites;
+        this.products = products;
+        this.users = users;
+    }
+
+    @Transactional
+    public FavoriteStateResponse add(Long productId, String email) {
+        User user = requireUser(email);
+        Product product = products.findByIdForUpdate(productId)
+                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+        if (!ListingLifecyclePolicy.isPublicDetailVisible(
+                product.getListingStatus(), product.getModerationStatus())
+                || product.isModerationHidden()) {
+            throw new ResourceNotFoundException("Product not found");
+        }
+        if (product.getOwner().getId().equals(user.getId())) {
+            throw new ConflictException("You cannot favorite your own product");
+        }
+
+        if (!favorites.existsByUserIdAndProductId(user.getId(), productId)) {
+            favorites.saveAndFlush(new Favorite(user, product));
+        }
+        return state(productId, true);
+    }
+
+    @Transactional
+    public FavoriteStateResponse remove(Long productId, String email) {
+        User user = requireUser(email);
+        return products.findByIdForUpdate(productId)
+                .map(product -> {
+                    favorites.findByUserIdAndProductId(user.getId(), productId).ifPresent(favorite -> {
+                        favorites.delete(favorite);
+                        favorites.flush();
+                    });
+                    return state(productId, false);
+                })
+                .orElseGet(() -> new FavoriteStateResponse(productId, 0, false));
+    }
+
+    @Transactional(readOnly = true)
+    public FavoritePageResponse list(String email, int page, int size) {
+        User user = requireUser(email);
+        Page<FavoriteItemResponse> result = favorites.findVisibleByUserId(
+                        user.getId(), PUBLIC_DETAIL_STATUSES, ProductModerationStatus.APPROVED,
+                        PageRequest.of(page, size, NEWEST_FIRST))
+                .map(favorite -> new FavoriteItemResponse(
+                        favorite.getCreatedAt(), ProductResponse.from(favorite.getProduct())));
+        return FavoritePageResponse.from(result);
+    }
+
+    private FavoriteStateResponse state(Long productId, boolean favorited) {
+        return new FavoriteStateResponse(productId, favorites.countByProductId(productId), favorited);
+    }
+
+    private User requireUser(String email) {
+        return users.findByEmailIgnoreCase(email)
+                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+    }
+}
