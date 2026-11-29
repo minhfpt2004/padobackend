@@ -34,13 +34,16 @@ public class OrderService {
     private final ProductRepository products;
     private final UserRepository users;
     private final AuditService auditService;
+    private final ProductListingLifecycleService lifecycleService;
 
     public OrderService(OrderRepository orders, ProductRepository products, UserRepository users,
-                        AuditService auditService) {
+                        AuditService auditService,
+                        ProductListingLifecycleService lifecycleService) {
         this.orders = orders;
         this.products = products;
         this.users = users;
         this.auditService = auditService;
+        this.lifecycleService = lifecycleService;
     }
 
     @Transactional
@@ -55,7 +58,9 @@ public class OrderService {
         if (product.isSold()) {
             throw new ConflictException("Product is no longer available");
         }
-        if (product.isModerationHidden()) {
+        if (product.isModerationHidden()
+                || !ListingLifecyclePolicy.isPurchasable(
+                product.getListingStatus(), product.getModerationStatus())) {
             throw new ConflictException("Product is not available for purchase");
         }
         if (orders.existsByProductIdAndBuyerIdAndStatusIn(
@@ -151,20 +156,19 @@ public class OrderService {
         if (target == OrderStatus.CONFIRMED) {
             return confirm(id, actor);
         }
-        PurchaseOrder order = orders.findByIdForUpdate(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
-        verifyParticipantOrAdmin(order, actor);
+        PurchaseOrder snapshot = requireOrder(id);
+        verifyParticipantOrAdmin(snapshot, actor);
 
-        if (order.getStatus() == target) {
-            return OrderResponse.from(order);
+        if (snapshot.getStatus() == target) {
+            return OrderResponse.from(snapshot);
         }
 
-        switch (target) {
+        PurchaseOrder order = switch (target) {
             case CONFIRMED -> throw new IllegalStateException("Confirmation is handled separately");
-            case COMPLETED -> complete(order, actor);
-            case CANCELLED -> cancel(order);
+            case COMPLETED -> complete(id, snapshot, actor);
+            case CANCELLED -> cancel(id, snapshot, actor);
             case PENDING -> throw new ConflictException("Order cannot return to pending status");
-        }
+        };
 
         PurchaseOrder saved = orders.save(order);
         auditOrder(target == OrderStatus.COMPLETED
@@ -184,19 +188,14 @@ public class OrderService {
             throw new ForbiddenException("Only the seller can confirm this order");
         }
 
-        Product product = products.findByIdForUpdate(snapshot.getProductId())
-                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+        Instant now = Instant.now();
+        lifecycleService.reserveForOrder(snapshot.getProductId(), snapshot.getId(), actor, now);
         PurchaseOrder order = orders.findByIdForUpdate(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         if (order.getStatus() != OrderStatus.PENDING) {
             throw invalidTransition(order, OrderStatus.CONFIRMED);
         }
-        if (product.isSold()) {
-            throw new ConflictException("Another buyer has already been selected for this product");
-        }
 
-        Instant now = Instant.now();
-        product.setSold(true);
         order.setStatus(OrderStatus.CONFIRMED);
         List<PurchaseOrder> otherCandidates = orders
                 .findByProductIdAndStatusAndIdNotOrderByCreatedAtAsc(
@@ -214,27 +213,45 @@ public class OrderService {
         return OrderResponse.from(saved);
     }
 
-    private void complete(PurchaseOrder order, User actor) {
+    private PurchaseOrder complete(Long id, PurchaseOrder snapshot, User actor) {
+        if (snapshot.getStatus() != OrderStatus.CONFIRMED) {
+            throw invalidTransition(snapshot, OrderStatus.COMPLETED);
+        }
+        if (!isAdmin(actor) && !snapshot.getBuyerId().equals(actor.getId())) {
+            throw new ForbiddenException("Only the buyer can confirm that the order was received");
+        }
+        Instant completedAt = Instant.now();
+        lifecycleService.completeSaleForOrder(
+                snapshot.getProductId(), snapshot.getId(), actor, completedAt);
+        PurchaseOrder order = orders.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
         if (order.getStatus() != OrderStatus.CONFIRMED) {
             throw invalidTransition(order, OrderStatus.COMPLETED);
         }
-        if (!isAdmin(actor) && !order.getBuyerId().equals(actor.getId())) {
-            throw new ForbiddenException("Only the buyer can confirm that the order was received");
-        }
         order.setStatus(OrderStatus.COMPLETED);
-        order.setCompletedAt(Instant.now());
+        order.setCompletedAt(completedAt);
+        return order;
     }
 
-    private void cancel(PurchaseOrder order) {
-        if (order.getStatus() != OrderStatus.PENDING && order.getStatus() != OrderStatus.CONFIRMED) {
+    private PurchaseOrder cancel(Long id, PurchaseOrder snapshot, User actor) {
+        if (snapshot.getStatus() != OrderStatus.PENDING
+                && snapshot.getStatus() != OrderStatus.CONFIRMED) {
+            throw invalidTransition(snapshot, OrderStatus.CANCELLED);
+        }
+        boolean releasesProduct = snapshot.getStatus() == OrderStatus.CONFIRMED;
+        Instant cancelledAt = Instant.now();
+        if (releasesProduct) {
+            lifecycleService.releaseReservationForOrder(
+                    snapshot.getProductId(), snapshot.getId(), actor, cancelledAt);
+        }
+        PurchaseOrder order = orders.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        if (order.getStatus() != snapshot.getStatus()) {
             throw invalidTransition(order, OrderStatus.CANCELLED);
         }
-        boolean releasesProduct = order.getStatus() == OrderStatus.CONFIRMED;
         order.setStatus(OrderStatus.CANCELLED);
-        order.setCancelledAt(Instant.now());
-        if (releasesProduct) {
-            products.findByIdForUpdate(order.getProductId()).ifPresent(product -> product.setSold(false));
-        }
+        order.setCancelledAt(cancelledAt);
+        return order;
     }
 
     private ConflictException invalidTransition(PurchaseOrder order, OrderStatus target) {

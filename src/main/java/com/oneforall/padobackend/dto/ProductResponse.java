@@ -1,7 +1,9 @@
 package com.oneforall.padobackend.dto;
 
 import com.oneforall.padobackend.entity.DeliveryType;
+import com.oneforall.padobackend.entity.ListingStatus;
 import com.oneforall.padobackend.entity.Product;
+import com.oneforall.padobackend.entity.ProductModerationStatus;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -13,6 +15,8 @@ public record ProductResponse(
         String condition, BigDecimal price, BigDecimal originalPrice, BigDecimal shippingFee,
         String description, String reason, String sellerLocation, Double latitude, Double longitude,
         boolean sold, boolean moderationHidden, String moderationReason,
+        ListingStatus listingStatus, ProductModerationStatus moderationStatus,
+        Instant statusChangedAt, long version,
         List<String> images, Set<DeliveryType> deliveryOptions,
         Long ownerId, String seller, Instant createdAt, Instant updatedAt
 ) {
@@ -23,6 +27,8 @@ public record ProductResponse(
                 product.getDescription(), product.getReason(), product.getSellerLocation(),
                 product.getLatitude(), product.getLongitude(), product.isSold(),
                 product.isModerationHidden(), product.getModerationReason(),
+                product.getListingStatus(), product.getModerationStatus(),
+                product.getStatusChangedAt(), product.getVersion(),
                 List.copyOf(product.getImages()), Set.copyOf(product.getDeliveryOptions()),
                 product.getOwner().getId(), product.getOwner().getEmail(),
                 product.getCreatedAt(), product.getUpdatedAt());

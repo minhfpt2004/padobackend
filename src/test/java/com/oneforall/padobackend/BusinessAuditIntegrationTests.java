@@ -67,12 +67,12 @@ class BusinessAuditIntegrationTests {
 
         updateOrderStatus(sellerToken, orderId, "CONFIRMED", prefix + "-order-confirm");
         List<AuditEvent> confirmedEvents = assertEvents(prefix + "-order-confirm", sellerEmail,
-                AuditSource.USER, AuditEventType.ORDER_CONFIRMED);
-        assertThat(confirmedEvents.getFirst().getSubjectUserId()).isEqualTo(buyerId);
+                AuditSource.USER, AuditEventType.PRODUCT_RESERVED, AuditEventType.ORDER_CONFIRMED);
+        assertThat(confirmedEvents.getLast().getSubjectUserId()).isEqualTo(buyerId);
 
         updateOrderStatus(buyerToken, orderId, "COMPLETED", prefix + "-order-complete");
         assertEvents(prefix + "-order-complete", buyerEmail, AuditSource.USER,
-                AuditEventType.ORDER_COMPLETED);
+                AuditEventType.PRODUCT_SOLD, AuditEventType.ORDER_COMPLETED);
 
         MvcResult conversation = mvc.perform(post("/api/chats/conversations")
                         .header("Authorization", bearer(sellerToken))

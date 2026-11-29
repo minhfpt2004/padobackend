@@ -7,7 +7,6 @@ import com.oneforall.padobackend.dto.ReportResponse;
 import com.oneforall.padobackend.dto.ResolveReportRequest;
 import com.oneforall.padobackend.entity.AuditEventType;
 import com.oneforall.padobackend.entity.AuditTargetType;
-import com.oneforall.padobackend.entity.Product;
 import com.oneforall.padobackend.entity.Report;
 import com.oneforall.padobackend.entity.ReportResolutionAction;
 import com.oneforall.padobackend.entity.ReportStatus;
@@ -17,7 +16,6 @@ import com.oneforall.padobackend.entity.User;
 import com.oneforall.padobackend.entity.UserModerationStatus;
 import com.oneforall.padobackend.exception.ConflictException;
 import com.oneforall.padobackend.exception.ResourceNotFoundException;
-import com.oneforall.padobackend.repository.ProductRepository;
 import com.oneforall.padobackend.repository.ReportRepository;
 import com.oneforall.padobackend.repository.UserRepository;
 import org.springframework.data.domain.PageRequest;
@@ -33,14 +31,15 @@ import java.util.Map;
 public class AdminReportService {
     private final ReportRepository reports;
     private final UserRepository users;
-    private final ProductRepository products;
+    private final ProductModerationService productModerationService;
     private final AuditService auditService;
 
     public AdminReportService(ReportRepository reports, UserRepository users,
-                              ProductRepository products, AuditService auditService) {
+                              ProductModerationService productModerationService,
+                              AuditService auditService) {
         this.reports = reports;
         this.users = users;
-        this.products = products;
+        this.productModerationService = productModerationService;
         this.auditService = auditService;
     }
 
@@ -126,13 +125,7 @@ public class AdminReportService {
         if (report.getTargetType() != ReportTargetType.PRODUCT) {
             throw new ConflictException("HIDE_PRODUCT is only valid for product reports");
         }
-        Product product = products.findById(report.getTargetId())
-                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
-        product.setModerationHidden(true);
-        product.setModerationReason(note.trim());
-        products.save(product);
-        auditService.recordSuccess(AuditEventType.PRODUCT_MODERATION_HIDDEN, admin,
-                AuditTargetType.PRODUCT, product.getId(), Map.of("reportId", report.getId()));
+        productModerationService.reject(report.getTargetId(), note, report.getId(), admin);
     }
 
     private void moderateUser(Report report, String note, User admin, UserModerationStatus status,

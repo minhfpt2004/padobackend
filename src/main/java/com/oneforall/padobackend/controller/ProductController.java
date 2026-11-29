@@ -3,6 +3,7 @@ package com.oneforall.padobackend.controller;
 import com.oneforall.padobackend.dto.ProductRequest;
 import com.oneforall.padobackend.dto.ProductResponse;
 import com.oneforall.padobackend.service.ProductService;
+import com.oneforall.padobackend.service.ProductListingLifecycleService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,9 +17,12 @@ import java.util.List;
 @RequestMapping("/api/products")
 public class ProductController {
     private final ProductService productService;
+    private final ProductListingLifecycleService lifecycleService;
 
-    public ProductController(ProductService productService) {
+    public ProductController(ProductService productService,
+                             ProductListingLifecycleService lifecycleService) {
         this.productService = productService;
+        this.lifecycleService = lifecycleService;
     }
 
     @GetMapping
@@ -50,6 +54,33 @@ public class ProductController {
     @PostMapping
     ResponseEntity<ProductResponse> create(@Valid @RequestBody ProductRequest request, Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED).body(productService.create(request, authentication.getName()));
+    }
+
+    @PostMapping("/drafts")
+    ResponseEntity<ProductResponse> createDraft(@Valid @RequestBody ProductRequest request,
+                                                Authentication authentication) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(productService.createDraft(request, authentication.getName()));
+    }
+
+    @PatchMapping("/{id}/publish")
+    ProductResponse publish(@PathVariable Long id, Authentication authentication) {
+        return lifecycleService.publish(id, authentication.getName());
+    }
+
+    @PatchMapping("/{id}/pause")
+    ProductResponse pause(@PathVariable Long id, Authentication authentication) {
+        return lifecycleService.pause(id, authentication.getName());
+    }
+
+    @PatchMapping("/{id}/republish")
+    ProductResponse republish(@PathVariable Long id, Authentication authentication) {
+        return lifecycleService.republish(id, authentication.getName());
+    }
+
+    @PatchMapping("/{id}/archive")
+    ProductResponse archive(@PathVariable Long id, Authentication authentication) {
+        return lifecycleService.archive(id, authentication.getName());
     }
 
     @PutMapping("/{id}")

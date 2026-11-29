@@ -2,6 +2,7 @@ package com.oneforall.padobackend.config;
 
 import com.oneforall.padobackend.entity.DeliveryType;
 import com.oneforall.padobackend.entity.OrderStatus;
+import com.oneforall.padobackend.entity.ListingStatus;
 import com.oneforall.padobackend.entity.Product;
 import com.oneforall.padobackend.entity.PurchaseOrder;
 import com.oneforall.padobackend.entity.Role;
@@ -261,6 +262,10 @@ public class MvpDataInitializer implements ApplicationRunner {
             order.setCompletedAt(Instant.now());
         }
         product.setSold(status == OrderStatus.CONFIRMED || status == OrderStatus.COMPLETED);
+        product.setListingStatus(status == OrderStatus.COMPLETED
+                ? ListingStatus.SOLD
+                : status == OrderStatus.CONFIRMED ? ListingStatus.RESERVED : ListingStatus.PUBLISHED);
+        product.setStatusChangedAt(Instant.now());
         orders.save(order);
     }
 
@@ -286,6 +291,7 @@ public class MvpDataInitializer implements ApplicationRunner {
         product.setLatitude(latitude);
         product.setLongitude(longitude);
         product.setSold(sold);
+        product.setListingStatus(sold ? ListingStatus.SOLD : ListingStatus.PUBLISHED);
         product.getImages().addAll(images);
         product.getDeliveryOptions().addAll(deliveryOptions);
         return product;

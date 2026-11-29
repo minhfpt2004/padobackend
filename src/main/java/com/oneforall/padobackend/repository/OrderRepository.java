@@ -26,9 +26,23 @@ public interface OrderRepository extends JpaRepository<PurchaseOrder, Long> {
 
     List<PurchaseOrder> findByProductIdAndStatusAndIdNotOrderByCreatedAtAsc(
             Long productId, OrderStatus status, Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("""
+            select o from PurchaseOrder o
+            where o.productId = :productId and o.status in :statuses
+            order by o.id
+            """)
+    List<PurchaseOrder> findByProductIdAndStatusInForUpdate(
+            @Param("productId") Long productId,
+            @Param("statuses") Collection<OrderStatus> statuses);
+
     boolean existsByProductId(Long productId);
 
     boolean existsByProductIdAndBuyerIdAndSellerId(Long productId, Long buyerId, Long sellerId);
+
+    @Query("select distinct o.productId from PurchaseOrder o where o.status = :status")
+    List<Long> findDistinctProductIdsByStatus(@Param("status") OrderStatus status);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select o from PurchaseOrder o where o.id = :id")

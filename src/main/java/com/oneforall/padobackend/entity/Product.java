@@ -17,7 +17,10 @@ import java.util.Set;
 @Entity
 @Table(name = "products", indexes = {
         @Index(name = "idx_products_owner", columnList = "owner_id"),
-        @Index(name = "idx_products_created_at", columnList = "created_at")
+        @Index(name = "idx_products_created_at", columnList = "created_at"),
+        @Index(name = "idx_products_listing_visibility",
+                columnList = "listing_status,moderation_status,created_at"),
+        @Index(name = "idx_products_owner_listing", columnList = "owner_id,listing_status")
 })
 @Getter
 @Setter
@@ -73,9 +76,19 @@ public class Product {
     @Column(nullable = false)
     private boolean sold;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "listing_status", nullable = false, length = 20)
+    @ColumnDefault("'PUBLISHED'")
+    private ListingStatus listingStatus = ListingStatus.PUBLISHED;
+
     @Column(name = "moderation_hidden", nullable = false)
     @ColumnDefault("false")
     private boolean moderationHidden;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "moderation_status", nullable = false, length = 20)
+    @ColumnDefault("'APPROVED'")
+    private ProductModerationStatus moderationStatus = ProductModerationStatus.APPROVED;
 
     @Column(name = "moderation_reason", length = 2000)
     private String moderationReason;
@@ -102,10 +115,20 @@ public class Product {
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
+    @Column(name = "status_changed_at", nullable = false)
+    @ColumnDefault("CURRENT_TIMESTAMP")
+    private Instant statusChangedAt;
+
+    @Version
+    @Column(nullable = false)
+    @ColumnDefault("0")
+    private long version;
+
     @PrePersist
     void onCreate() {
         createdAt = Instant.now();
         updatedAt = createdAt;
+        if (statusChangedAt == null) statusChangedAt = createdAt;
     }
 
     @PreUpdate

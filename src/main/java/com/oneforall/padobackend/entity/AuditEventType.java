@@ -13,8 +13,16 @@ public enum AuditEventType {
     LOGOUT(AuditCategory.AUTHENTICATION),
 
     PRODUCT_CREATED(AuditCategory.PRODUCT),
+    PRODUCT_DRAFT_CREATED(AuditCategory.PRODUCT),
     PRODUCT_UPDATED(AuditCategory.PRODUCT),
     PRODUCT_DELETED(AuditCategory.PRODUCT),
+    PRODUCT_PUBLISHED(AuditCategory.PRODUCT),
+    PRODUCT_PAUSED(AuditCategory.PRODUCT),
+    PRODUCT_REPUBLISHED(AuditCategory.PRODUCT),
+    PRODUCT_ARCHIVED(AuditCategory.PRODUCT),
+    PRODUCT_RESERVED(AuditCategory.PRODUCT),
+    PRODUCT_SOLD(AuditCategory.PRODUCT),
+    PRODUCT_RESERVATION_RELEASED(AuditCategory.PRODUCT),
 
     FAVORITE_ADDED(AuditCategory.FAVORITE),
     FAVORITE_REMOVED(AuditCategory.FAVORITE),
@@ -52,6 +60,7 @@ public enum AuditEventType {
 
     AUDIT_EXPORTED(AuditCategory.ADMIN),
     AUDIT_RETENTION_PURGED(AuditCategory.SYSTEM),
+    PRODUCT_STATUS_MIGRATED(AuditCategory.SYSTEM),
     PRODUCT_STATE_RECONCILED(AuditCategory.SYSTEM);
 
     private final AuditCategory category;

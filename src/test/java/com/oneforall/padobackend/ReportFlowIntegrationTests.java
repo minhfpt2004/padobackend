@@ -1,7 +1,12 @@
 package com.oneforall.padobackend;
 
 import com.oneforall.padobackend.entity.AuditEventType;
+import com.oneforall.padobackend.entity.ListingStatus;
+import com.oneforall.padobackend.entity.OrderStatus;
+import com.oneforall.padobackend.entity.ProductModerationStatus;
 import com.oneforall.padobackend.repository.AuditEventRepository;
+import com.oneforall.padobackend.repository.OrderRepository;
+import com.oneforall.padobackend.repository.ProductRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -32,6 +37,12 @@ class ReportFlowIntegrationTests {
 
     @Autowired
     AuditEventRepository auditEvents;
+
+    @Autowired
+    ProductRepository products;
+
+    @Autowired
+    OrderRepository orders;
 
     @Test
     void userCreatesReportAndAdminResolvesItByHidingProduct() throws Exception {
@@ -137,6 +148,89 @@ class ReportFlowIntegrationTests {
                 .andExpect(status().isConflict());
     }
 
+    @Test
+    void moderationCancelsOpenOrdersReleasesReservationAndPreservesCompletedSale() throws Exception {
+        String prefix = "moderation-orders-" + UUID.randomUUID().toString().substring(0, 8);
+        String sellerEmail = prefix + "-seller@pado.test";
+        String buyerAEmail = prefix + "-buyer-a@pado.test";
+        String buyerBEmail = prefix + "-buyer-b@pado.test";
+        String reporterEmail = prefix + "-reporter@pado.test";
+        register(sellerEmail);
+        register(buyerAEmail);
+        register(buyerBEmail);
+        register(reporterEmail);
+        String sellerToken = login(sellerEmail, "StrongPassword123!");
+        String buyerAToken = login(buyerAEmail, "StrongPassword123!");
+        String buyerBToken = login(buyerBEmail, "StrongPassword123!");
+        String reporterToken = login(reporterEmail, "StrongPassword123!");
+        String adminToken = login("admin@pado.test", "AdminTestPassword123!");
+
+        long pendingProductId = createProduct(sellerToken, "Moderated pending product");
+        long pendingOrderA = createOrder(buyerAToken, pendingProductId);
+        long pendingOrderB = createOrder(buyerBToken, pendingProductId);
+        reportAndHide(reporterToken, adminToken, pendingProductId);
+        assertThat(orders.findById(pendingOrderA).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+        assertThat(orders.findById(pendingOrderB).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+        var pendingProduct = products.findById(pendingProductId).orElseThrow();
+        assertThat(pendingProduct.getListingStatus()).isEqualTo(ListingStatus.PUBLISHED);
+        assertThat(pendingProduct.getModerationStatus()).isEqualTo(ProductModerationStatus.REJECTED);
+        assertThat(pendingProduct.isSold()).isFalse();
+        mvc.perform(patch("/api/orders/{id}/status", pendingOrderA)
+                        .header("Authorization", bearer(sellerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(statusBody("CONFIRMED")))
+                .andExpect(status().isConflict());
+        mvc.perform(post("/api/orders")
+                        .header("Authorization", bearer(buyerAToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(orderBody(pendingProductId)))
+                .andExpect(status().isConflict());
+
+        long reservedProductId = createProduct(sellerToken, "Moderated reserved product");
+        long reservedOrderId = createOrder(buyerAToken, reservedProductId);
+        updateOrderStatus(sellerToken, reservedOrderId, "CONFIRMED");
+        reportAndHide(reporterToken, adminToken, reservedProductId);
+        var reservedProduct = products.findById(reservedProductId).orElseThrow();
+        assertThat(reservedProduct.getListingStatus()).isEqualTo(ListingStatus.PUBLISHED);
+        assertThat(reservedProduct.getModerationStatus()).isEqualTo(ProductModerationStatus.REJECTED);
+        assertThat(reservedProduct.isSold()).isFalse();
+        assertThat(orders.findById(reservedOrderId).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.CANCELLED);
+
+        long soldProductId = createProduct(sellerToken, "Moderated completed product");
+        long completedOrderId = createOrder(buyerAToken, soldProductId);
+        updateOrderStatus(sellerToken, completedOrderId, "CONFIRMED");
+        updateOrderStatus(buyerAToken, completedOrderId, "COMPLETED");
+        reportAndHide(reporterToken, adminToken, soldProductId);
+        var soldProduct = products.findById(soldProductId).orElseThrow();
+        assertThat(soldProduct.getListingStatus()).isEqualTo(ListingStatus.SOLD);
+        assertThat(soldProduct.getModerationStatus()).isEqualTo(ProductModerationStatus.REJECTED);
+        assertThat(soldProduct.isSold()).isTrue();
+        assertThat(orders.findById(completedOrderId).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.COMPLETED);
+
+        long staleProductId = createProduct(sellerToken, "Stale order after moderation");
+        long staleOrderId = createOrder(buyerAToken, staleProductId);
+        var staleProduct = products.findById(staleProductId).orElseThrow();
+        staleProduct.setModerationHidden(true);
+        staleProduct.setModerationStatus(ProductModerationStatus.REJECTED);
+        products.saveAndFlush(staleProduct);
+        mvc.perform(patch("/api/orders/{id}/status", staleOrderId)
+                        .header("Authorization", bearer(sellerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(statusBody("CONFIRMED")))
+                .andExpect(status().isConflict());
+        assertThat(orders.findById(staleOrderId).orElseThrow().getStatus())
+                .isEqualTo(OrderStatus.PENDING);
+
+        assertThat(auditEvents.findAll()).extracting(event -> event.getEventType())
+                .contains(AuditEventType.PRODUCT_RESERVATION_RELEASED,
+                        AuditEventType.PRODUCT_MODERATION_HIDDEN,
+                        AuditEventType.ORDER_CANCELLED);
+    }
+
     private void register(String email) throws Exception {
         AuthTestHelper.registerAndVerify(mvc, email, "StrongPassword123!");
     }
@@ -164,6 +258,58 @@ class ReportFlowIntegrationTests {
                 .andExpect(status().isCreated())
                 .andReturn();
         return extractLong(ID, result.getResponse().getContentAsString());
+    }
+
+    private long createOrder(String token, long productId) throws Exception {
+        MvcResult result = mvc.perform(post("/api/orders")
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(orderBody(productId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return extractLong(ID, result.getResponse().getContentAsString());
+    }
+
+    private void updateOrderStatus(String token, long orderId, String target) throws Exception {
+        mvc.perform(patch("/api/orders/{id}/status", orderId)
+                        .header("Authorization", bearer(token))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(statusBody(target)))
+                .andExpect(status().isOk());
+    }
+
+    private void reportAndHide(String reporterToken, String adminToken, long productId) throws Exception {
+        MvcResult created = mvc.perform(post("/api/reports")
+                        .header("Authorization", bearer(reporterToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(reportBody(productId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long reportId = extractLong(ID, created.getResponse().getContentAsString());
+        mvc.perform(patch("/api/admin/reports/{id}/claim", reportId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/admin/reports/{id}/resolve", reportId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"resolutionNote":"Listing rejected by moderation integration test.",
+                                 "action":"HIDE_PRODUCT"}
+                                """))
+                .andExpect(status().isOk());
+    }
+
+    private String orderBody(long productId) {
+        return """
+                {"productId":%d,"deliveryType":"SHIP","buyerName":"Moderation Buyer",
+                 "buyerPhone":"0908123456","deliveryAddress":"12 Le Loi, District 1"}
+                """.formatted(productId);
+    }
+
+    private String statusBody(String status) {
+        return "{\"status\":\"" + status + "\"}";
     }
 
     private String reportBody(long productId) {

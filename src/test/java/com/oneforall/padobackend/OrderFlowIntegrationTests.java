@@ -82,7 +82,8 @@ class OrderFlowIntegrationTests {
 
         mvc.perform(get("/api/products/{id}", productId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sold").value(false));
+                .andExpect(jsonPath("$.sold").value(false))
+                .andExpect(jsonPath("$.listingStatus").value("PUBLISHED"));
         assertFalse(products.findById(productId).orElseThrow().isSold());
 
         mvc.perform(post("/api/orders")
@@ -154,7 +155,8 @@ class OrderFlowIntegrationTests {
 
         mvc.perform(get("/api/products/{id}", productId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sold").value(true));
+                .andExpect(jsonPath("$.sold").value(true))
+                .andExpect(jsonPath("$.listingStatus").value("RESERVED"));
         assertTrue(products.findById(productId).orElseThrow().isSold());
 
         mvc.perform(get("/api/orders/{id}", otherOrderId).header("Authorization", bearer(otherToken)))
@@ -188,7 +190,8 @@ class OrderFlowIntegrationTests {
 
         mvc.perform(get("/api/products/{id}", productId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sold").value(true));
+                .andExpect(jsonPath("$.sold").value(true))
+                .andExpect(jsonPath("$.listingStatus").value("SOLD"));
 
         long cancelledProductId = createProduct(sellerToken, "Cancelled meetup item");
         MvcResult meetupOrder = mvc.perform(post("/api/orders")
@@ -211,7 +214,31 @@ class OrderFlowIntegrationTests {
 
         mvc.perform(get("/api/products/{id}", cancelledProductId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.sold").value(false));
+                .andExpect(jsonPath("$.sold").value(false))
+                .andExpect(jsonPath("$.listingStatus").value("PUBLISHED"));
+
+        long releasedProductId = createProduct(sellerToken, "Released reservation item");
+        MvcResult releasedOrder = mvc.perform(post("/api/orders")
+                        .header("Authorization", bearer(buyerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(shipOrderBody(releasedProductId)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        long releasedOrderId = extractLong(ID, releasedOrder.getResponse().getContentAsString());
+        mvc.perform(patch("/api/orders/{id}/status", releasedOrderId)
+                        .header("Authorization", bearer(sellerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(statusBody("CONFIRMED")))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/orders/{id}/status", releasedOrderId)
+                        .header("Authorization", bearer(buyerToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(statusBody("CANCELLED")))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/products/{id}", releasedProductId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.sold").value(false))
+                .andExpect(jsonPath("$.listingStatus").value("PUBLISHED"));
     }
 
     private void register(String email, String password) throws Exception {

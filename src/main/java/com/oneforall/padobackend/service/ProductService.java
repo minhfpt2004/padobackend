@@ -4,7 +4,9 @@ import com.oneforall.padobackend.dto.ProductRequest;
 import com.oneforall.padobackend.dto.ProductResponse;
 import com.oneforall.padobackend.entity.AuditEventType;
 import com.oneforall.padobackend.entity.AuditTargetType;
+import com.oneforall.padobackend.entity.ListingStatus;
 import com.oneforall.padobackend.entity.Product;
+import com.oneforall.padobackend.entity.ProductModerationStatus;
 import com.oneforall.padobackend.entity.OrderStatus;
 import com.oneforall.padobackend.entity.Role;
 import com.oneforall.padobackend.entity.User;
@@ -26,6 +28,8 @@ import java.util.Map;
 public class ProductService {
     private static final List<OrderStatus> PROTECTED_ORDER_STATUSES =
             List.of(OrderStatus.PENDING, OrderStatus.CONFIRMED, OrderStatus.COMPLETED);
+    private static final List<ListingStatus> PUBLIC_DETAIL_STATUSES =
+            List.of(ListingStatus.PUBLISHED, ListingStatus.RESERVED, ListingStatus.SOLD);
 
     private final ProductRepository products;
     private final UserRepository users;
@@ -42,14 +46,14 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public List<ProductResponse> findAll() {
-        return products.findAllByModerationHiddenFalseOrderByCreatedAtDesc().stream()
+        return products.findAllPublic(ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED).stream()
                 .map(this::response).toList();
     }
 
     @Transactional(readOnly = true)
     public List<ProductResponse> findNearby(double latitude, double longitude, double radiusKm, int limit) {
         validateNearbyRequest(latitude, longitude, radiusKm, limit);
-        return products.findAllByModerationHiddenFalseOrderByCreatedAtDesc().stream()
+        return products.findAllPublic(ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED).stream()
                 .filter(product -> product.getLatitude() != null && product.getLongitude() != null)
                 .map(product -> new ProductDistance(product, distanceKm(
                         latitude, longitude, product.getLatitude(), product.getLongitude())))
@@ -62,7 +66,8 @@ public class ProductService {
 
     @Transactional(readOnly = true)
     public ProductResponse findById(Long id) {
-        Product product = products.findVisibleDetailById(id)
+        Product product = products.findVisibleDetailById(
+                        id, PUBLIC_DETAIL_STATUSES, ProductModerationStatus.APPROVED)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
         return response(product);
     }
@@ -75,12 +80,26 @@ public class ProductService {
 
     @Transactional
     public ProductResponse create(ProductRequest request, String email) {
+        return create(request, email, ListingStatus.PUBLISHED);
+    }
+
+    @Transactional
+    public ProductResponse createDraft(ProductRequest request, String email) {
+        return create(request, email, ListingStatus.DRAFT);
+    }
+
+    private ProductResponse create(ProductRequest request, String email, ListingStatus initialStatus) {
         Product product = new Product();
         User actor = requireUser(email);
         product.setOwner(actor);
         apply(product, request);
+        product.setListingStatus(initialStatus);
+        product.setSold(false);
         Product saved = products.save(product);
-        auditService.recordSuccess(AuditEventType.PRODUCT_CREATED, actor,
+        AuditEventType eventType = initialStatus == ListingStatus.DRAFT
+                ? AuditEventType.PRODUCT_DRAFT_CREATED
+                : AuditEventType.PRODUCT_CREATED;
+        auditService.recordSuccess(eventType, actor,
                 AuditTargetType.PRODUCT, saved.getId(), productMetadata(saved));
         return response(saved);
     }
@@ -91,6 +110,10 @@ public class ProductService {
         User actor = requireUser(email);
         verifyOwnerOrAdmin(product, actor);
         verifyNoProtectedOrder(product);
+        if (!ListingLifecyclePolicy.isOwnerEditable(product.getListingStatus())) {
+            throw new ConflictException("Product in status " + product.getListingStatus()
+                    + " cannot be edited");
+        }
         apply(product, request);
         Product saved = products.save(product);
         auditService.recordSuccess(AuditEventType.PRODUCT_UPDATED, actor,
@@ -149,7 +172,6 @@ public class ProductService {
         product.setSellerLocation(request.sellerLocation().trim());
         product.setLatitude(request.latitude());
         product.setLongitude(request.longitude());
-        product.setSold(request.sold());
         product.getImages().clear();
         product.getImages().addAll(request.images());
         product.getDeliveryOptions().clear();
@@ -164,7 +186,9 @@ public class ProductService {
         return Map.of(
                 "title", product.getTitle(),
                 "ownerUserId", product.getOwner().getId(),
-                "sold", product.isSold()
+                "sold", product.isSold(),
+                "listingStatus", product.getListingStatus().name(),
+                "moderationStatus", product.getModerationStatus().name()
         );
     }
 

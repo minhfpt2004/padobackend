@@ -3,6 +3,7 @@ package com.oneforall.padobackend.config;
 import com.oneforall.padobackend.entity.AuditEventType;
 import com.oneforall.padobackend.entity.AuditTargetType;
 import com.oneforall.padobackend.entity.OrderStatus;
+import com.oneforall.padobackend.entity.ListingStatus;
 import com.oneforall.padobackend.entity.PurchaseOrder;
 import com.oneforall.padobackend.repository.OrderRepository;
 import com.oneforall.padobackend.repository.ProductRepository;
@@ -16,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.time.Instant;
 
 @Component
 public class OrderProductStateReconciler implements ApplicationRunner {
@@ -37,8 +39,7 @@ public class OrderProductStateReconciler implements ApplicationRunner {
     public void run(ApplicationArguments args) {
         Map<Long, ProductOrderState> states = new HashMap<>();
         for (PurchaseOrder order : orders.findAll()) {
-            if (order.getStatus() == OrderStatus.PENDING
-                    || order.getStatus() == OrderStatus.CONFIRMED
+            if (order.getStatus() == OrderStatus.CONFIRMED
                     || order.getStatus() == OrderStatus.COMPLETED) {
                 states.computeIfAbsent(order.getProductId(), ignored -> new ProductOrderState())
                         .accept(order.getStatus());
@@ -47,10 +48,15 @@ public class OrderProductStateReconciler implements ApplicationRunner {
 
         int updated = 0;
         for (Map.Entry<Long, ProductOrderState> entry : states.entrySet()) {
-            boolean shouldBeSold = entry.getValue().accepted;
+            ListingStatus desiredStatus = entry.getValue().listingStatus();
+            boolean shouldBeSold = desiredStatus == ListingStatus.RESERVED
+                    || desiredStatus == ListingStatus.SOLD;
             var product = products.findById(entry.getKey()).orElse(null);
-            if (product != null && product.isSold() != shouldBeSold) {
+            if (product != null && (product.isSold() != shouldBeSold
+                    || product.getListingStatus() != desiredStatus)) {
                 product.setSold(shouldBeSold);
+                product.setListingStatus(desiredStatus);
+                product.setStatusChangedAt(Instant.now());
                 updated++;
             }
         }
@@ -63,10 +69,18 @@ public class OrderProductStateReconciler implements ApplicationRunner {
     }
 
     private static final class ProductOrderState {
-        private boolean accepted;
+        private boolean confirmed;
+        private boolean completed;
 
         private void accept(OrderStatus status) {
-            accepted = accepted || status == OrderStatus.CONFIRMED || status == OrderStatus.COMPLETED;
+            confirmed = confirmed || status == OrderStatus.CONFIRMED;
+            completed = completed || status == OrderStatus.COMPLETED;
+        }
+
+        private ListingStatus listingStatus() {
+            if (completed) return ListingStatus.SOLD;
+            if (confirmed) return ListingStatus.RESERVED;
+            return ListingStatus.PUBLISHED;
         }
     }
 }
