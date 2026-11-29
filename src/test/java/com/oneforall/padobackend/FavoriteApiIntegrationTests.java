@@ -1,5 +1,10 @@
 package com.oneforall.padobackend;
 
+import com.oneforall.padobackend.audit.AuditRequestFilter;
+import com.oneforall.padobackend.entity.AuditEvent;
+import com.oneforall.padobackend.entity.AuditEventType;
+import com.oneforall.padobackend.entity.AuditSource;
+import com.oneforall.padobackend.entity.AuditTargetType;
 import com.oneforall.padobackend.entity.DeliveryType;
 import com.oneforall.padobackend.entity.Favorite;
 import com.oneforall.padobackend.entity.ListingStatus;
@@ -7,6 +12,7 @@ import com.oneforall.padobackend.entity.Product;
 import com.oneforall.padobackend.entity.ProductModerationStatus;
 import com.oneforall.padobackend.entity.Role;
 import com.oneforall.padobackend.entity.User;
+import com.oneforall.padobackend.repository.AuditEventRepository;
 import com.oneforall.padobackend.repository.FavoriteRepository;
 import com.oneforall.padobackend.repository.ProductRepository;
 import com.oneforall.padobackend.repository.UserRepository;
@@ -53,6 +59,9 @@ class FavoriteApiIntegrationTests {
 
     @Autowired
     FavoriteRepository favorites;
+
+    @Autowired
+    AuditEventRepository auditEvents;
 
     @Autowired
     JwtService jwtService;
@@ -197,10 +206,91 @@ class FavoriteApiIntegrationTests {
         assertThat(runConcurrentMutations(true, product.getId(), token))
                 .containsExactlyInAnyOrder(HttpStatus.OK.value(), HttpStatus.OK.value());
         assertThat(favorites.countByProductId(product.getId())).isEqualTo(1);
+        assertThat(favoriteAudits(buyer, product.getId(), AuditEventType.FAVORITE_ADDED)).hasSize(1);
 
         assertThat(runConcurrentMutations(false, product.getId(), token))
                 .containsExactlyInAnyOrder(HttpStatus.OK.value(), HttpStatus.OK.value());
         assertThat(favorites.countByProductId(product.getId())).isZero();
+        assertThat(favoriteAudits(buyer, product.getId(), AuditEventType.FAVORITE_REMOVED)).hasSize(1);
+    }
+
+    @Test
+    void auditRecordsOnlyRealChangesWithFavoriteIdentityMetadataAndRequestId() throws Exception {
+        String suffix = suffix();
+        User seller = saveUser("favorite-audit-seller-" + suffix + "@pado.test");
+        User buyer = saveUser("favorite-audit-buyer-" + suffix + "@pado.test");
+        Product product = saveProduct(seller, "Audited favorite", ListingStatus.PUBLISHED,
+                ProductModerationStatus.APPROVED, false);
+        String token = token(buyer);
+        String addRequestId = "favorite-add-" + suffix;
+
+        mvc.perform(put("/api/favorites/{productId}", product.getId())
+                        .header("Authorization", bearer(token))
+                        .header(AuditRequestFilter.REQUEST_ID_HEADER, addRequestId))
+                .andExpect(status().isOk());
+
+        Favorite favorite = favorites.findByUserIdAndProductId(buyer.getId(), product.getId())
+                .orElseThrow();
+        AuditEvent added = singleAudit(addRequestId, AuditEventType.FAVORITE_ADDED);
+        assertFavoriteAudit(added, favorite.getId(), product, buyer, 1L, "PUT");
+
+        String duplicateAddRequestId = "favorite-add-duplicate-" + suffix;
+        mvc.perform(put("/api/favorites/{productId}", product.getId())
+                        .header("Authorization", bearer(token))
+                        .header(AuditRequestFilter.REQUEST_ID_HEADER, duplicateAddRequestId))
+                .andExpect(status().isOk());
+        assertThat(auditEvents.findByRequestIdOrderByIdAsc(duplicateAddRequestId)).isEmpty();
+
+        String removeRequestId = "favorite-remove-" + suffix;
+        mvc.perform(delete("/api/favorites/{productId}", product.getId())
+                        .header("Authorization", bearer(token))
+                        .header(AuditRequestFilter.REQUEST_ID_HEADER, removeRequestId))
+                .andExpect(status().isOk());
+        AuditEvent removed = singleAudit(removeRequestId, AuditEventType.FAVORITE_REMOVED);
+        assertFavoriteAudit(removed, favorite.getId(), product, buyer, 0L, "DELETE");
+
+        String duplicateRemoveRequestId = "favorite-remove-duplicate-" + suffix;
+        mvc.perform(delete("/api/favorites/{productId}", product.getId())
+                        .header("Authorization", bearer(token))
+                        .header(AuditRequestFilter.REQUEST_ID_HEADER, duplicateRemoveRequestId))
+                .andExpect(status().isOk());
+        assertThat(auditEvents.findByRequestIdOrderByIdAsc(duplicateRemoveRequestId)).isEmpty();
+    }
+
+    private List<AuditEvent> favoriteAudits(User actor, Long productId, AuditEventType type) {
+        return auditEvents.findByActorEmailIgnoreCaseOrderByCreatedAtAsc(actor.getEmail()).stream()
+                .filter(event -> event.getEventType() == type)
+                .filter(event -> ((Number) event.getMetadata().get("productId")).longValue()
+                        == productId)
+                .toList();
+    }
+
+    private AuditEvent singleAudit(String requestId, AuditEventType type) {
+        List<AuditEvent> matching = auditEvents.findByRequestIdOrderByIdAsc(requestId).stream()
+                .filter(event -> event.getEventType() == type)
+                .toList();
+        assertThat(matching).hasSize(1);
+        return matching.getFirst();
+    }
+
+    private void assertFavoriteAudit(AuditEvent event, Long favoriteId, Product product,
+                                     User actor, long favoriteCountAfter, String httpMethod) {
+        assertThat(event.getSource()).isEqualTo(AuditSource.USER);
+        assertThat(event.getActorUserId()).isEqualTo(actor.getId());
+        assertThat(event.getActorEmail()).isEqualToIgnoringCase(actor.getEmail());
+        assertThat(event.getSubjectUserId()).isEqualTo(product.getOwner().getId());
+        assertThat(event.getTargetType()).isEqualTo(AuditTargetType.FAVORITE);
+        assertThat(event.getTargetId()).isEqualTo(String.valueOf(favoriteId));
+        assertThat(((Number) event.getMetadata().get("productId")).longValue())
+                .isEqualTo(product.getId());
+        assertThat(((Number) event.getMetadata().get("ownerUserId")).longValue())
+                .isEqualTo(product.getOwner().getId());
+        assertThat(((Number) event.getMetadata().get("favoriteCountAfter")).longValue())
+                .isEqualTo(favoriteCountAfter);
+        assertThat(event.getMetadata())
+                .containsEntry("httpMethod", httpMethod)
+                .containsEntry("requestPath", "/api/favorites/" + product.getId())
+                .doesNotContainKeys("title", "description", "token", "authorization");
     }
 
     private void assertCannotAddHiddenProduct(String token, User seller, ListingStatus listingStatus,

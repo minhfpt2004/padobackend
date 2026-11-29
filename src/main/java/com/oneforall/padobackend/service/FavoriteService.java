@@ -4,6 +4,8 @@ import com.oneforall.padobackend.dto.FavoriteItemResponse;
 import com.oneforall.padobackend.dto.FavoritePageResponse;
 import com.oneforall.padobackend.dto.FavoriteStateResponse;
 import com.oneforall.padobackend.dto.ProductResponse;
+import com.oneforall.padobackend.entity.AuditEventType;
+import com.oneforall.padobackend.entity.AuditTargetType;
 import com.oneforall.padobackend.entity.Favorite;
 import com.oneforall.padobackend.entity.ListingStatus;
 import com.oneforall.padobackend.entity.Product;
@@ -34,13 +36,16 @@ public class FavoriteService {
     private final ProductRepository products;
     private final UserRepository users;
     private final ProductResponseAssembler responseAssembler;
+    private final AuditService auditService;
 
     public FavoriteService(FavoriteRepository favorites, ProductRepository products,
-                           UserRepository users, ProductResponseAssembler responseAssembler) {
+                           UserRepository users, ProductResponseAssembler responseAssembler,
+                           AuditService auditService) {
         this.favorites = favorites;
         this.products = products;
         this.users = users;
         this.responseAssembler = responseAssembler;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -58,7 +63,10 @@ public class FavoriteService {
         }
 
         if (!favorites.existsByUserIdAndProductId(user.getId(), productId)) {
-            favorites.saveAndFlush(new Favorite(user, product));
+            Favorite favorite = favorites.saveAndFlush(new Favorite(user, product));
+            FavoriteStateResponse response = state(productId, true);
+            recordChange(AuditEventType.FAVORITE_ADDED, favorite.getId(), product, user, response);
+            return response;
         }
         return state(productId, true);
     }
@@ -68,10 +76,15 @@ public class FavoriteService {
         User user = requireUser(email);
         return products.findByIdForUpdate(productId)
                 .map(product -> {
-                    favorites.findByUserIdAndProductId(user.getId(), productId).ifPresent(favorite -> {
+                    Favorite favorite = favorites.findByUserIdAndProductId(user.getId(), productId).orElse(null);
+                    if (favorite != null) {
+                        Long favoriteId = favorite.getId();
                         favorites.delete(favorite);
                         favorites.flush();
-                    });
+                        FavoriteStateResponse response = state(productId, false);
+                        recordChange(AuditEventType.FAVORITE_REMOVED, favoriteId, product, user, response);
+                        return response;
+                    }
                     return state(productId, false);
                 })
                 .orElseGet(() -> new FavoriteStateResponse(productId, 0, false));
@@ -92,6 +105,15 @@ public class FavoriteService {
 
     private FavoriteStateResponse state(Long productId, boolean favorited) {
         return new FavoriteStateResponse(productId, favorites.countByProductId(productId), favorited);
+    }
+
+    private void recordChange(AuditEventType eventType, Long favoriteId, Product product,
+                              User actor, FavoriteStateResponse response) {
+        auditService.recordSuccess(eventType, actor, AuditTargetType.FAVORITE, favoriteId, Map.of(
+                "productId", product.getId(),
+                "ownerUserId", product.getOwner().getId(),
+                "favoriteCountAfter", response.favoriteCount()
+        ));
     }
 
     private User requireUser(String email) {
