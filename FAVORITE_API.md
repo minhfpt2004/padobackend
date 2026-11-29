@@ -1,6 +1,6 @@
 # Yêu thích sản phẩm
 
-Tài liệu này là domain và API contract của P0-04. Phase 0 đã chốt hành vi, test matrix và release gate. Phase 1 đã triển khai persistence; Phase 2 đã triển khai API; Phase 3 đã hoàn tất count và viewer state.
+Tài liệu này là domain và API contract của P0-04. Phase 0 đã chốt hành vi, test matrix và release gate. Phase 1 đã triển khai persistence; Phase 2 đã triển khai API; Phase 3 đã hoàn tất count và viewer state; Phase 4 đã hoàn tất Frontend optimistic add/remove.
 
 ## 0. Trạng thái triển khai
 
@@ -8,8 +8,9 @@ Tài liệu này là domain và API contract của P0-04. Phase 0 đã chốt h�
 - Phase 1: hoàn tất entity `Favorite`, unique constraint, foreign key, indexes, repository và cleanup khi hard-delete product/user.
 - Phase 2: hoàn tất `PUT/DELETE /api/favorites/{productId}` và `GET /api/favorites`, gồm authentication, validation, visibility, self-favorite guard, idempotency, pagination và khóa cạnh tranh theo product.
 - Phase 3: mọi `ProductResponse` có `favoriteCount` và `favoritedByCurrentUser`, dùng một aggregate query theo tập product ID qua assembler chung, không N+1.
-- Chưa triển khai sau Phase 3: audit mutation và Frontend optimistic UI/trang `Đã lưu`.
-- Bằng chứng Phase 3: viewer-state integration và query-budget regression; toàn bộ Backend 55/55 test pass.
+- Phase 4: Frontend dùng chung một `Product` cache model và favorite mutation cho card/detail, có guest auth gate, optimistic count/viewer state, server reconciliation, rollback toàn bộ snapshot, chống request trùng và reset cache khi auth thay đổi.
+- Chưa triển khai sau Phase 4: audit mutation và Frontend trang `Đã lưu` dùng API thật.
+- Bằng chứng Phase 4: toàn bộ Frontend 22/22 test files, 100/100 tests pass; typecheck và production build pass. Backend Phase 3 giữ 55/55 test pass.
 
 ## 1. Mục tiêu và phạm vi
 
