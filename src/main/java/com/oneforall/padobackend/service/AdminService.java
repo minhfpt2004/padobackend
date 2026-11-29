@@ -6,6 +6,7 @@ import com.oneforall.padobackend.entity.AuditTargetType;
 import com.oneforall.padobackend.entity.User;
 import com.oneforall.padobackend.exception.ConflictException;
 import com.oneforall.padobackend.exception.ResourceNotFoundException;
+import com.oneforall.padobackend.repository.FavoriteRepository;
 import com.oneforall.padobackend.repository.ProductRepository;
 import com.oneforall.padobackend.repository.UserRepository;
 import org.springframework.data.domain.Sort;
@@ -19,11 +20,14 @@ import java.util.Map;
 public class AdminService {
     private final UserRepository users;
     private final ProductRepository products;
+    private final FavoriteRepository favorites;
     private final AuditService auditService;
 
-    public AdminService(UserRepository users, ProductRepository products, AuditService auditService) {
+    public AdminService(UserRepository users, ProductRepository products,
+                        FavoriteRepository favorites, AuditService auditService) {
         this.users = users;
         this.products = products;
+        this.favorites = favorites;
         this.auditService = auditService;
     }
 
@@ -44,6 +48,8 @@ public class AdminService {
                 "deletedUserRole", user.getRole().name(),
                 "deletedProductCount", deletedProductCount
         );
+        favorites.deleteAllByProductOwnerId(id);
+        favorites.deleteAllByUserId(id);
         products.deleteAllByOwnerId(id);
         users.delete(user);
         auditService.recordSuccess(AuditEventType.ADMIN_USER_DELETED, actor,

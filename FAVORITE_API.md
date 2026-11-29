@@ -1,6 +1,13 @@
 # Yêu thích sản phẩm
 
-Tài liệu này là domain và API contract của P0-04. Phase 0 chỉ chốt hành vi, test matrix và release gate; entity/API/UI được triển khai ở các phase tiếp theo.
+Tài liệu này là domain và API contract của P0-04. Phase 0 đã chốt hành vi, test matrix và release gate. Phase 1 đã triển khai persistence; API và UI được triển khai ở các phase tiếp theo.
+
+## 0. Trạng thái triển khai
+
+- Phase 0: hoàn tất contract, visibility/lifecycle policy, test matrix và release gate.
+- Phase 1: hoàn tất entity `Favorite`, unique constraint, foreign key, indexes, repository và cleanup khi hard-delete product/user.
+- Chưa triển khai trong Phase 1: add/remove/list API, product count/viewer state, audit mutation và Frontend.
+- Bằng chứng Phase 1: `FavoritePersistenceIntegrationTests` gồm 4 test; toàn bộ Backend 49/49 test pass.
 
 ## 1. Mục tiêu và phạm vi
 

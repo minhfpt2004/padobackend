@@ -14,8 +14,9 @@ import com.oneforall.padobackend.exception.ConflictException;
 import com.oneforall.padobackend.exception.BadRequestException;
 import com.oneforall.padobackend.exception.ForbiddenException;
 import com.oneforall.padobackend.exception.ResourceNotFoundException;
-import com.oneforall.padobackend.repository.ProductRepository;
+import com.oneforall.padobackend.repository.FavoriteRepository;
 import com.oneforall.padobackend.repository.OrderRepository;
+import com.oneforall.padobackend.repository.ProductRepository;
 import com.oneforall.padobackend.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -34,13 +35,15 @@ public class ProductService {
     private final ProductRepository products;
     private final UserRepository users;
     private final OrderRepository orders;
+    private final FavoriteRepository favorites;
     private final AuditService auditService;
 
     public ProductService(ProductRepository products, UserRepository users, OrderRepository orders,
-                          AuditService auditService) {
+                          FavoriteRepository favorites, AuditService auditService) {
         this.products = products;
         this.users = users;
         this.orders = orders;
+        this.favorites = favorites;
         this.auditService = auditService;
     }
 
@@ -128,6 +131,7 @@ public class ProductService {
         verifyOwnerOrAdmin(product, actor);
         verifyNoProtectedOrder(product);
         Map<String, Object> metadata = productMetadata(product);
+        favorites.deleteAllByProductId(product.getId());
         products.delete(product);
         auditService.recordSuccess(AuditEventType.PRODUCT_DELETED, actor,
                 AuditTargetType.PRODUCT, product.getId(), metadata);
