@@ -37,6 +37,9 @@ public class User {
     @Column(nullable = false, length = 320)
     private String email;
 
+    @Column(name = "display_name", length = 100)
+    private String displayName;
+
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
@@ -93,8 +96,8 @@ public class User {
 
     @PrePersist
     void onCreate() {
-        createdAt = Instant.now();
-        updatedAt = createdAt;
+        if (createdAt == null) createdAt = Instant.now();
+        if (updatedAt == null) updatedAt = createdAt;
     }
 
     @PreUpdate

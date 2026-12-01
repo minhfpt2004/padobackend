@@ -77,12 +77,15 @@ class ProductReadPerformanceIntegrationTests {
                         .value(org.hamcrest.Matchers.hasItem(1)))
                 .andExpect(jsonPath("$[?(@.id == " + first.getId() + ")].favoritedByCurrentUser")
                         .value(org.hamcrest.Matchers.hasItem(false)))
+                .andExpect(jsonPath("$[*].boosted")
+                        .value(org.hamcrest.Matchers.everyItem(
+                                org.hamcrest.Matchers.is(false))))
                 .andExpect(jsonPath("$[*].title").value(org.hamcrest.Matchers.not(
                         org.hamcrest.Matchers.hasItem("Hidden product"))));
 
         assertThat(statistics.getPrepareStatementCount())
-                .as("list query + batched collections + one favorite aggregate query")
-                .isLessThanOrEqualTo(4);
+                .as("list query + batched collections + favorite and review aggregate queries")
+                .isLessThanOrEqualTo(5);
 
         statistics.clear();
         mvc.perform(get("/api/products").with(user(viewer.getEmail()).roles("USER")))
@@ -93,8 +96,8 @@ class ProductReadPerformanceIntegrationTests {
                         .value(org.hamcrest.Matchers.hasItem(true)));
 
         assertThat(statistics.getPrepareStatementCount())
-                .as("authenticated list keeps favorite aggregation batched")
-                .isLessThanOrEqualTo(4);
+                .as("authenticated list keeps favorite and review aggregation batched")
+                .isLessThanOrEqualTo(5);
 
         statistics.clear();
         mvc.perform(get("/api/products/{id}", first.getId()))
@@ -102,12 +105,16 @@ class ProductReadPerformanceIntegrationTests {
                 .andExpect(jsonPath("$.title").value("Visible product 1"))
                 .andExpect(jsonPath("$.favoriteCount").value(1))
                 .andExpect(jsonPath("$.favoritedByCurrentUser").value(false))
+                .andExpect(jsonPath("$.sellerRatingAverage").doesNotExist())
+                .andExpect(jsonPath("$.sellerReviewCount").value(0))
+                .andExpect(jsonPath("$.boosted").value(false))
+                .andExpect(jsonPath("$.boostedUntil").doesNotExist())
                 .andExpect(jsonPath("$.images.length()").value(2))
                 .andExpect(jsonPath("$.deliveryOptions.length()").value(2));
 
         assertThat(statistics.getPrepareStatementCount())
-                .as("visible detail entity graph + favorite aggregate")
-                .isEqualTo(2);
+                .as("visible detail entity graph + favorite and review aggregates")
+                .isEqualTo(3);
 
         statistics.clear();
         mvc.perform(get("/api/products/{id}", first.getId())
@@ -116,8 +123,8 @@ class ProductReadPerformanceIntegrationTests {
                 .andExpect(jsonPath("$.favoriteCount").value(1))
                 .andExpect(jsonPath("$.favoritedByCurrentUser").value(true));
         assertThat(statistics.getPrepareStatementCount())
-                .as("authenticated detail uses the same two business queries")
-                .isEqualTo(2);
+                .as("authenticated detail uses the same three business queries")
+                .isEqualTo(3);
 
         statistics.clear();
         mvc.perform(get("/api/favorites")
@@ -127,8 +134,8 @@ class ProductReadPerformanceIntegrationTests {
                 .andExpect(jsonPath("$.content[0].product.favoriteCount").value(1))
                 .andExpect(jsonPath("$.content[0].product.favoritedByCurrentUser").value(true));
         assertThat(statistics.getPrepareStatementCount())
-                .as("favorite page, collections and favorite aggregation")
-                .isLessThanOrEqualTo(5);
+                .as("favorite page, collections, favorite aggregation and seller rating aggregation")
+                .isLessThanOrEqualTo(6);
 
         mvc.perform(get("/api/products/{id}", hidden.getId()))
                 .andExpect(status().isNotFound());

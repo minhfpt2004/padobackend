@@ -10,20 +10,29 @@ import com.oneforall.padobackend.entity.Product;
 import com.oneforall.padobackend.entity.PurchaseOrder;
 import com.oneforall.padobackend.entity.Role;
 import com.oneforall.padobackend.entity.User;
+import com.oneforall.padobackend.entity.FinancialTransaction;
+import com.oneforall.padobackend.entity.TransactionActorRole;
+import com.oneforall.padobackend.entity.TransactionEventType;
+import com.oneforall.padobackend.entity.TransactionReasonCode;
+import com.oneforall.padobackend.entity.TransactionReferenceType;
+import com.oneforall.padobackend.entity.TransactionStatus;
 import com.oneforall.padobackend.exception.BadRequestException;
 import com.oneforall.padobackend.exception.ConflictException;
 import com.oneforall.padobackend.exception.ForbiddenException;
 import com.oneforall.padobackend.exception.ResourceNotFoundException;
+import com.oneforall.padobackend.exception.TransactionExpiredException;
 import com.oneforall.padobackend.repository.OrderRepository;
 import com.oneforall.padobackend.repository.ProductRepository;
 import com.oneforall.padobackend.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 public class OrderService {
@@ -35,22 +44,42 @@ public class OrderService {
     private final UserRepository users;
     private final AuditService auditService;
     private final ProductListingLifecycleService lifecycleService;
+    private final OrderResponseAssembler responseAssembler;
+    private final FinancialTransactionService ledger;
 
     public OrderService(OrderRepository orders, ProductRepository products, UserRepository users,
                         AuditService auditService,
-                        ProductListingLifecycleService lifecycleService) {
+                        ProductListingLifecycleService lifecycleService,
+                        OrderResponseAssembler responseAssembler, FinancialTransactionService ledger) {
         this.orders = orders;
         this.products = products;
         this.users = users;
         this.auditService = auditService;
         this.lifecycleService = lifecycleService;
+        this.responseAssembler = responseAssembler;
+        this.ledger = ledger;
     }
 
     @Transactional
-    public OrderResponse create(CreateOrderRequest request, String buyerEmail) {
+    public OrderResponse create(CreateOrderRequest request, String buyerEmail, String idempotencyKey) {
         User buyer = requireUser(buyerEmail);
-        Product product = products.findByIdForUpdate(request.productId())
-                .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+        String deliveryAddress = clean(request.deliveryAddress());
+        String meetupLocation = clean(request.meetupLocation());
+        String note = clean(request.note());
+        var key = FinancialTransactionService.CreationKey.from(TransactionReferenceType.ORDER,
+                buyer.getId(), idempotencyKey, request.productId(), request.deliveryType(),
+                request.buyerName().trim(), request.buyerPhone().trim(), deliveryAddress,
+                meetupLocation, note, request.buyerLatitude(), request.buyerLongitude());
+        // The fast path can replay an old order even if its listing is no longer available.
+        var replay = ledger.replay(key);
+        if (replay.isPresent()) return responseAssembler.toResponse(requireOrder(replay.get()), buyer.getId());
+        Product product = lockProduct(request.productId());
+        if (key.scope() != null) {
+            users.findByIdForUpdate(buyer.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("User not found"));
+            replay = ledger.replay(key);
+            if (replay.isPresent()) return responseAssembler.toResponse(requireOrder(replay.get()), buyer.getId());
+        }
 
         if (product.getOwner().getId().equals(buyer.getId())) {
             throw new ConflictException("You cannot buy your own product");
@@ -71,8 +100,6 @@ public class OrderService {
             throw new BadRequestException("Selected delivery method is not available for this product");
         }
 
-        String deliveryAddress = clean(request.deliveryAddress());
-        String meetupLocation = clean(request.meetupLocation());
         if (request.deliveryType() == DeliveryType.SHIP && deliveryAddress == null) {
             throw new BadRequestException("Delivery address is required for shipping");
         }
@@ -102,7 +129,7 @@ public class OrderService {
         order.setBuyerPhone(request.buyerPhone().trim());
         order.setDeliveryAddress(deliveryAddress);
         order.setMeetupLocation(meetupLocation);
-        order.setNote(clean(request.note()));
+        order.setNote(note);
         order.setBuyerLatitude(request.buyerLatitude());
         order.setBuyerLongitude(request.buyerLongitude());
         if (request.buyerLatitude() != null
@@ -114,32 +141,31 @@ public class OrderService {
         }
 
         PurchaseOrder saved = orders.save(order);
+        ledger.createOrder(saved, buyer, key, ledger.now());
         auditOrder(AuditEventType.ORDER_CREATED, buyer, saved, Map.of());
-        return OrderResponse.from(saved);
+        return responseAssembler.toResponse(saved, buyer.getId());
     }
 
     @Transactional(readOnly = true)
     public List<OrderResponse> findPurchases(String email) {
         User buyer = requireUser(email);
-        return orders.findByBuyerIdOrderByCreatedAtDesc(buyer.getId()).stream()
-                .map(OrderResponse::from)
-                .toList();
+        return responseAssembler.toResponses(
+                orders.findByBuyerIdOrderByCreatedAtDesc(buyer.getId()), buyer.getId());
     }
 
     @Transactional(readOnly = true)
     public List<OrderResponse> findSales(String email) {
         User seller = requireUser(email);
-        return orders.findBySellerIdOrderByCreatedAtDesc(seller.getId()).stream()
-                .map(OrderResponse::from)
-                .toList();
+        return responseAssembler.toResponses(
+                orders.findBySellerIdOrderByCreatedAtDesc(seller.getId()), seller.getId());
     }
 
     @Transactional(readOnly = true)
     public List<OrderResponse> findPendingSales(String email) {
         User seller = requireUser(email);
-        return orders.findBySellerIdAndStatusOrderByCreatedAtDesc(seller.getId(), OrderStatus.PENDING).stream()
-                .map(OrderResponse::from)
-                .toList();
+        return responseAssembler.toResponses(
+                orders.findBySellerIdAndStatusOrderByCreatedAtDesc(
+                        seller.getId(), OrderStatus.PENDING), seller.getId());
     }
 
     @Transactional(readOnly = true)
@@ -147,115 +173,158 @@ public class OrderService {
         User actor = requireUser(email);
         PurchaseOrder order = requireOrder(id);
         verifyParticipantOrAdmin(order, actor);
-        return OrderResponse.from(order);
+        return responseAssembler.toResponse(order, actor.getId());
+    }
+
+    @Transactional(noRollbackFor = TransactionExpiredException.class)
+    public OrderResponse updateStatus(Long id, OrderStatus target, String email, String reason) {
+        User actor = requireUser(email);
+        PurchaseOrder order = lockOrder(id);
+        verifyParticipantOrAdmin(order, actor);
+        TransactionActorRole role = orderRole(order, actor);
+        if (target == OrderStatus.CONFIRMED && role == TransactionActorRole.BUYER) {
+            throw new ForbiddenException("Only the seller can confirm this order");
+        }
+        if (target == OrderStatus.COMPLETED && role == TransactionActorRole.SELLER) {
+            throw new ForbiddenException("Only the buyer can confirm that the order was received");
+        }
+        if (target == OrderStatus.PENDING) {
+            throw new ConflictException("Order cannot return to pending status");
+        }
+        reason = clean(reason);
+        if (role == TransactionActorRole.ADMIN && reason == null) {
+            throw new BadRequestException("An admin order action requires a reason");
+        }
+        FinancialTransaction transaction = ledger.lockOrder(order);
+        Instant now = ledger.now();
+        if (expireLocked(order, transaction, now)) throw new TransactionExpiredException();
+        switch (target) {
+            case CONFIRMED -> {
+                if (transaction.getStatus() == TransactionStatus.PROCESSING) {
+                    ledger.verifyReplayReason(transaction, TransactionEventType.ORDER_ACCEPTED, reason);
+                } else {
+                    confirm(order, transaction, actor, role, reason, now);
+                }
+            }
+            case COMPLETED -> {
+                if (transaction.getStatus() == TransactionStatus.SUCCEEDED) {
+                    ledger.verifyReplayReason(transaction, TransactionEventType.ORDER_COMPLETED, reason);
+                } else {
+                    ledger.completeOrder(transaction, actor, role, reason, now);
+                    lifecycleService.completeSaleForOrder(order.getProductId(), order.getId(), actor, now);
+                    order.setStatus(OrderStatus.COMPLETED);
+                    order.setCompletedAt(now);
+                    auditOrder(AuditEventType.ORDER_COMPLETED, actor, order,
+                            FinancialTransactionService.reasonMetadata(reason));
+                }
+            }
+            case CANCELLED -> {
+                TransactionReasonCode code = switch (role) {
+                    case ADMIN -> TransactionReasonCode.ADMIN_CANCELLED;
+                    case SELLER -> TransactionReasonCode.SELLER_CANCELLED;
+                    default -> TransactionReasonCode.USER_CANCELLED;
+                };
+                boolean replay = transaction.getStatus() == TransactionStatus.CANCELLED
+                        && transaction.getReasonCode() == code && Objects.equals(reason, transaction.getReason());
+                if (!replay) cancelLocked(order, transaction, actor, role, code, reason, now, Map.of());
+            }
+            default -> throw new IllegalStateException("Unsupported order action");
+        }
+        return responseAssembler.toResponse(order, actor.getId());
+    }
+
+    private void confirm(PurchaseOrder order, FinancialTransaction transaction, User actor,
+                         TransactionActorRole role, String reason, Instant now) {
+        ledger.acceptOrder(transaction, actor, role, reason, now);
+        lifecycleService.reserveForOrder(order.getProductId(), order.getId(), actor, now);
+        order.setStatus(OrderStatus.CONFIRMED);
+
+        int cancelled = 0;
+        for (PurchaseOrder candidate : orders.findByProductIdAndStatusInForUpdate(
+                order.getProductId(), List.of(OrderStatus.PENDING))) {
+            if (candidate.getId().equals(order.getId())) continue;
+            FinancialTransaction candidateTransaction = ledger.lockOrder(candidate);
+            if (!expireLocked(candidate, candidateTransaction, now)) {
+                cancelLocked(candidate, candidateTransaction, actor, role,
+                        TransactionReasonCode.ANOTHER_ORDER_CONFIRMED, null, now,
+                        Map.of("confirmedOrderId", order.getId()));
+                cancelled++;
+            }
+        }
+        var metadata = new java.util.LinkedHashMap<>(FinancialTransactionService.reasonMetadata(reason));
+        metadata.put("autoCancelledOrderCount", cancelled);
+        auditOrder(AuditEventType.ORDER_CONFIRMED, actor, order, metadata);
+    }
+
+    // Moderation owns the product lock and locks the affected orders in ascending ID order.
+    @Transactional
+    public void cancelForModeration(PurchaseOrder order, User admin, Instant now, Map<String, Object> metadata) {
+        FinancialTransaction transaction = ledger.lockOrder(order);
+        if (!expireLocked(order, transaction, now)) {
+            cancelLocked(order, transaction, admin, TransactionActorRole.ADMIN,
+                    TransactionReasonCode.PRODUCT_UNAVAILABLE, null, now, metadata);
+        }
     }
 
     @Transactional
-    public OrderResponse updateStatus(Long id, OrderStatus target, String email) {
-        User actor = requireUser(email);
-        if (target == OrderStatus.CONFIRMED) {
-            return confirm(id, actor);
-        }
-        PurchaseOrder snapshot = requireOrder(id);
-        verifyParticipantOrAdmin(snapshot, actor);
-
-        if (snapshot.getStatus() == target) {
-            return OrderResponse.from(snapshot);
-        }
-
-        PurchaseOrder order = switch (target) {
-            case CONFIRMED -> throw new IllegalStateException("Confirmation is handled separately");
-            case COMPLETED -> complete(id, snapshot, actor);
-            case CANCELLED -> cancel(id, snapshot, actor);
-            case PENDING -> throw new ConflictException("Order cannot return to pending status");
-        };
-
-        PurchaseOrder saved = orders.save(order);
-        auditOrder(target == OrderStatus.COMPLETED
-                        ? AuditEventType.ORDER_COMPLETED
-                        : AuditEventType.ORDER_CANCELLED,
-                actor, saved, Map.of());
-        return OrderResponse.from(saved);
+    public boolean expire(Long id) {
+        return expireBefore(id, ledger.now());
     }
 
-    private OrderResponse confirm(Long id, User actor) {
-        PurchaseOrder snapshot = requireOrder(id);
-        verifyParticipantOrAdmin(snapshot, actor);
-        if (snapshot.getStatus() == OrderStatus.CONFIRMED) {
-            return OrderResponse.from(snapshot);
-        }
-        if (!isAdmin(actor) && !snapshot.getSellerId().equals(actor.getId())) {
-            throw new ForbiddenException("Only the seller can confirm this order");
-        }
-
-        Instant now = Instant.now();
-        lifecycleService.reserveForOrder(snapshot.getProductId(), snapshot.getId(), actor, now);
-        PurchaseOrder order = orders.findByIdForUpdate(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
-        if (order.getStatus() != OrderStatus.PENDING) {
-            throw invalidTransition(order, OrderStatus.CONFIRMED);
-        }
-
-        order.setStatus(OrderStatus.CONFIRMED);
-        List<PurchaseOrder> otherCandidates = orders
-                .findByProductIdAndStatusAndIdNotOrderByCreatedAtAsc(
-                        order.getProductId(), OrderStatus.PENDING, order.getId());
-        otherCandidates.forEach(candidate -> {
-            candidate.setStatus(OrderStatus.CANCELLED);
-            candidate.setCancelledAt(now);
-        });
-        orders.saveAll(otherCandidates);
-        PurchaseOrder saved = orders.save(order);
-        auditOrder(AuditEventType.ORDER_CONFIRMED, actor, saved,
-                Map.of("autoCancelledOrderCount", otherCandidates.size()));
-        otherCandidates.forEach(candidate -> auditOrder(AuditEventType.ORDER_CANCELLED, actor, candidate,
-                Map.of("reason", "ANOTHER_ORDER_CONFIRMED", "confirmedOrderId", saved.getId())));
-        return OrderResponse.from(saved);
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public boolean expire(Long id, Instant cutoff) {
+        return expireBefore(id, cutoff);
     }
 
-    private PurchaseOrder complete(Long id, PurchaseOrder snapshot, User actor) {
-        if (snapshot.getStatus() != OrderStatus.CONFIRMED) {
-            throw invalidTransition(snapshot, OrderStatus.COMPLETED);
-        }
-        if (!isAdmin(actor) && !snapshot.getBuyerId().equals(actor.getId())) {
-            throw new ForbiddenException("Only the buyer can confirm that the order was received");
-        }
-        Instant completedAt = Instant.now();
-        lifecycleService.completeSaleForOrder(
-                snapshot.getProductId(), snapshot.getId(), actor, completedAt);
-        PurchaseOrder order = orders.findByIdForUpdate(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
-        if (order.getStatus() != OrderStatus.CONFIRMED) {
-            throw invalidTransition(order, OrderStatus.COMPLETED);
-        }
-        order.setStatus(OrderStatus.COMPLETED);
-        order.setCompletedAt(completedAt);
-        return order;
+    private boolean expireBefore(Long id, Instant cutoff) {
+        PurchaseOrder order = lockOrder(id);
+        FinancialTransaction transaction = ledger.lockOrder(order);
+        return ledger.due(transaction, cutoff) && expireLocked(order, transaction, ledger.now());
     }
 
-    private PurchaseOrder cancel(Long id, PurchaseOrder snapshot, User actor) {
-        if (snapshot.getStatus() != OrderStatus.PENDING
-                && snapshot.getStatus() != OrderStatus.CONFIRMED) {
-            throw invalidTransition(snapshot, OrderStatus.CANCELLED);
-        }
-        boolean releasesProduct = snapshot.getStatus() == OrderStatus.CONFIRMED;
-        Instant cancelledAt = Instant.now();
-        if (releasesProduct) {
-            lifecycleService.releaseReservationForOrder(
-                    snapshot.getProductId(), snapshot.getId(), actor, cancelledAt);
-        }
-        PurchaseOrder order = orders.findByIdForUpdate(id)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
-        if (order.getStatus() != snapshot.getStatus()) {
-            throw invalidTransition(order, OrderStatus.CANCELLED);
+    private boolean expireLocked(PurchaseOrder order, FinancialTransaction transaction, Instant now) {
+        if (!ledger.due(transaction, now)) return false;
+        boolean reserved = transaction.getStatus() == TransactionStatus.PROCESSING;
+        ledger.timeout(transaction, now);
+        finishCancellation(order, reserved, null, now, Map.of("reason", "TIMEOUT"));
+        return true;
+    }
+
+    private void cancelLocked(PurchaseOrder order, FinancialTransaction transaction, User actor,
+                              TransactionActorRole role, TransactionReasonCode code, String reason,
+                              Instant now, Map<String, Object> metadata) {
+        boolean reserved = transaction.getStatus() == TransactionStatus.PROCESSING;
+        ledger.cancel(transaction, actor, role, code, reason, now, metadata);
+        var details = new java.util.LinkedHashMap<>(metadata);
+        details.putIfAbsent("reason", code.name());
+        finishCancellation(order, reserved, actor, now, details);
+    }
+
+    private void finishCancellation(PurchaseOrder order, boolean reserved, User actor, Instant now,
+                                    Map<String, Object> metadata) {
+        if (reserved) {
+            lifecycleService.releaseReservationForOrder(order.getProductId(), order.getId(), actor, now);
         }
         order.setStatus(OrderStatus.CANCELLED);
-        order.setCancelledAt(cancelledAt);
-        return order;
+        order.setCancelledAt(now);
+        auditOrder(AuditEventType.ORDER_CANCELLED, actor, order, metadata);
     }
 
-    private ConflictException invalidTransition(PurchaseOrder order, OrderStatus target) {
-        return new ConflictException("Cannot change order status from " + order.getStatus() + " to " + target);
+    private PurchaseOrder lockOrder(Long id) {
+        Long productId = orders.findProductId(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        lockProduct(productId);
+        return orders.findByIdForUpdate(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+    }
+
+    private Product lockProduct(Long id) {
+        return products.findByIdForUpdate(id).orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+    }
+
+    private TransactionActorRole orderRole(PurchaseOrder order, User actor) {
+        if (isAdmin(actor)) return TransactionActorRole.ADMIN;
+        return order.getSellerId().equals(actor.getId()) ? TransactionActorRole.SELLER : TransactionActorRole.BUYER;
     }
 
     private PurchaseOrder requireOrder(Long id) {
@@ -289,7 +358,11 @@ public class OrderService {
         metadata.put("totalAmount", order.getTotalAmount());
         metadata.put("deliveryType", order.getDeliveryType().name());
         metadata.putAll(additionalMetadata);
-        auditService.recordSuccess(type, actor, AuditTargetType.ORDER, order.getId(), metadata);
+        if (actor == null) {
+            auditService.recordSystemSuccess(type, AuditTargetType.ORDER, order.getId(), metadata);
+        } else {
+            auditService.recordSuccess(type, actor, AuditTargetType.ORDER, order.getId(), metadata);
+        }
     }
 
     private String clean(String value) {

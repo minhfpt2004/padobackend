@@ -22,6 +22,9 @@ public class PendingRegistration {
     @Column(length = 320)
     private String email;
 
+    @Column(name = "display_name", length = 100)
+    private String displayName;
+
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 

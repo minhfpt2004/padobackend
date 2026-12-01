@@ -63,16 +63,17 @@ class BusinessAuditIntegrationTests {
 
         long orderId = createOrder(buyerToken, productId, prefix + "-order-create");
         assertEvents(prefix + "-order-create", buyerEmail, AuditSource.USER,
-                AuditEventType.ORDER_CREATED);
+                AuditEventType.FINANCIAL_TRANSACTION_CREATED, AuditEventType.ORDER_CREATED);
 
         updateOrderStatus(sellerToken, orderId, "CONFIRMED", prefix + "-order-confirm");
         List<AuditEvent> confirmedEvents = assertEvents(prefix + "-order-confirm", sellerEmail,
-                AuditSource.USER, AuditEventType.PRODUCT_RESERVED, AuditEventType.ORDER_CONFIRMED);
+                AuditSource.USER, AuditEventType.FINANCIAL_TRANSACTION_PROCESSING,
+                AuditEventType.PRODUCT_RESERVED, AuditEventType.ORDER_CONFIRMED);
         assertThat(confirmedEvents.getLast().getSubjectUserId()).isEqualTo(buyerId);
 
         updateOrderStatus(buyerToken, orderId, "COMPLETED", prefix + "-order-complete");
         assertEvents(prefix + "-order-complete", buyerEmail, AuditSource.USER,
-                AuditEventType.PRODUCT_SOLD, AuditEventType.ORDER_COMPLETED);
+                AuditEventType.FINANCIAL_TRANSACTION_SUCCEEDED, AuditEventType.PRODUCT_SOLD, AuditEventType.ORDER_COMPLETED);
 
         MvcResult conversation = mvc.perform(post("/api/chats/conversations")
                         .header("Authorization", bearer(sellerToken))
@@ -125,13 +126,14 @@ class BusinessAuditIntegrationTests {
 
         long paymentId = createPayment(buyerToken, "PLUS", prefix + "-payment-create");
         assertEvents(prefix + "-payment-create", buyerEmail, AuditSource.USER,
-                AuditEventType.MEMBERSHIP_PAYMENT_CREATED);
+                AuditEventType.FINANCIAL_TRANSACTION_CREATED, AuditEventType.MEMBERSHIP_PAYMENT_CREATED);
 
         mvc.perform(post("/api/membership/payments/{id}/mock-confirm", paymentId)
                         .header("Authorization", bearer(buyerToken))
                         .header(AuditRequestFilter.REQUEST_ID_HEADER, prefix + "-payment-confirm"))
                 .andExpect(status().isOk());
         assertEvents(prefix + "-payment-confirm", buyerEmail, AuditSource.USER,
+                AuditEventType.FINANCIAL_TRANSACTION_SUCCEEDED,
                 AuditEventType.MEMBERSHIP_PAYMENT_CONFIRMED,
                 AuditEventType.BOOST_CREDITED,
                 AuditEventType.MEMBERSHIP_ACTIVATED);
@@ -190,6 +192,7 @@ class BusinessAuditIntegrationTests {
                         .header(AuditRequestFilter.REQUEST_ID_HEADER, prefix + "-admin-payment-confirm"))
                 .andExpect(status().isOk());
         assertEvents(prefix + "-admin-payment-confirm", adminEmail, AuditSource.ADMIN,
+                AuditEventType.FINANCIAL_TRANSACTION_SUCCEEDED,
                 AuditEventType.MEMBERSHIP_PAYMENT_CONFIRMED,
                 AuditEventType.BOOST_CREDITED,
                 AuditEventType.MEMBERSHIP_ACTIVATED);

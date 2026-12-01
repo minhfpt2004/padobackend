@@ -1,0 +1,15 @@
+package com.oneforall.padobackend.entity;
+
+public enum TransactionReasonCode {
+    TIMEOUT,
+    USER_CANCELLED,
+    SELLER_CANCELLED,
+    ADMIN_CANCELLED,
+    ANOTHER_ORDER_CONFIRMED,
+    PRODUCT_UNAVAILABLE,
+    ADMIN_REJECTED,
+    PAYMENT_MISMATCH,
+    PROVIDER_REJECTED,
+    SYSTEM_ERROR,
+    LEGACY_CANCELLED
+}

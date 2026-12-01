@@ -332,8 +332,19 @@ class ProductListingLifecycleApiIntegrationTests {
                                                  String transition, long actorId,
                                                  String actorEmail) {
         List<AuditEvent> events = auditEvents.findByRequestIdOrderByIdAsc(requestId);
+        AuditEventType ledgerEventType = switch (orderEventType) {
+            case ORDER_CONFIRMED -> AuditEventType.FINANCIAL_TRANSACTION_PROCESSING;
+            case ORDER_COMPLETED -> AuditEventType.FINANCIAL_TRANSACTION_SUCCEEDED;
+            case ORDER_CANCELLED -> AuditEventType.FINANCIAL_TRANSACTION_CANCELLED;
+            default -> throw new IllegalArgumentException("Unexpected order event");
+        };
         assertThat(events).extracting(AuditEvent::getEventType)
-                .containsExactlyInAnyOrder(productEventType, orderEventType);
+                .containsExactlyInAnyOrder(productEventType, orderEventType, ledgerEventType);
+        AuditEvent ledgerEvent = events.stream()
+                .filter(event -> event.getEventType() == ledgerEventType).findFirst().orElseThrow();
+        assertThat(ledgerEvent.getTargetType()).isEqualTo(AuditTargetType.FINANCIAL_TRANSACTION);
+        assertThat(ledgerEvent.getActorUserId()).isEqualTo(actorId);
+        assertThat(ledgerEvent.getMetadata()).containsEntry("transactionCode", "TX-ORD-" + orderId);
 
         AuditEvent productEvent = events.stream()
                 .filter(event -> event.getEventType() == productEventType)

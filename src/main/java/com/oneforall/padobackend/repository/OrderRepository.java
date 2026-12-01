@@ -24,8 +24,8 @@ public interface OrderRepository extends JpaRepository<PurchaseOrder, Long> {
     boolean existsByProductIdAndBuyerIdAndStatusIn(
             Long productId, Long buyerId, Collection<OrderStatus> statuses);
 
-    List<PurchaseOrder> findByProductIdAndStatusAndIdNotOrderByCreatedAtAsc(
-            Long productId, OrderStatus status, Long id);
+    @Query("select o.productId from PurchaseOrder o where o.id = :id")
+    Optional<Long> findProductId(Long id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""

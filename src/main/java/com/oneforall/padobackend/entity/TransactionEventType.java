@@ -1,0 +1,13 @@
+package com.oneforall.padobackend.entity;
+
+public enum TransactionEventType {
+    TRANSACTION_CREATED,
+    ORDER_ACCEPTED,
+    ORDER_COMPLETED,
+    PAYMENT_CONFIRMED,
+    TRANSACTION_CANCELLED,
+    TRANSACTION_FAILED,
+    TRANSACTION_TIMED_OUT,
+    LEGACY_BACKFILLED,
+    TRANSACTION_REFUNDED
+}

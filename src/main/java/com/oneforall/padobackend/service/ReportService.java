@@ -10,6 +10,8 @@ import com.oneforall.padobackend.entity.PurchaseOrder;
 import com.oneforall.padobackend.entity.Report;
 import com.oneforall.padobackend.entity.ReportStatus;
 import com.oneforall.padobackend.entity.ReportTargetType;
+import com.oneforall.padobackend.entity.Review;
+import com.oneforall.padobackend.entity.ReviewModerationStatus;
 import com.oneforall.padobackend.entity.User;
 import com.oneforall.padobackend.exception.BadRequestException;
 import com.oneforall.padobackend.exception.ConflictException;
@@ -19,6 +21,7 @@ import com.oneforall.padobackend.repository.ChatConversationRepository;
 import com.oneforall.padobackend.repository.OrderRepository;
 import com.oneforall.padobackend.repository.ProductRepository;
 import com.oneforall.padobackend.repository.ReportRepository;
+import com.oneforall.padobackend.repository.ReviewRepository;
 import com.oneforall.padobackend.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,16 +41,18 @@ public class ReportService {
     private final ProductRepository products;
     private final ChatConversationRepository conversations;
     private final OrderRepository orders;
+    private final ReviewRepository reviews;
     private final AuditService auditService;
 
     public ReportService(ReportRepository reports, UserRepository users, ProductRepository products,
                          ChatConversationRepository conversations, OrderRepository orders,
-                         AuditService auditService) {
+                         ReviewRepository reviews, AuditService auditService) {
         this.reports = reports;
         this.users = users;
         this.products = products;
         this.conversations = conversations;
         this.orders = orders;
+        this.reviews = reviews;
         this.auditService = auditService;
     }
 
@@ -93,6 +98,7 @@ public class ReportService {
             case USER -> userTarget(id, reporter);
             case CONVERSATION -> conversationTarget(id, reporter);
             case ORDER -> orderTarget(id, reporter);
+            case REVIEW -> reviewTarget(id, reporter);
         };
     }
 
@@ -132,6 +138,18 @@ public class ReportService {
         if (!buyer && !seller) throw new ForbiddenException("You cannot report this order");
         return new TargetSnapshot("Order " + order.getId() + " - " + order.getProductTitle(),
                 buyer ? order.getSellerId() : order.getBuyerId());
+    }
+
+    private TargetSnapshot reviewTarget(Long id, User reporter) {
+        Review review = reviews.findById(id)
+                .filter(item -> item.getModerationStatus() == ReviewModerationStatus.VISIBLE)
+                .orElseThrow(() -> new ResourceNotFoundException("Review not found"));
+        if (review.getReviewerId().equals(reporter.getId())) {
+            throw new ConflictException("You cannot report your own review");
+        }
+        return new TargetSnapshot(
+                "Review for order PD-%05d".formatted(review.getOrder().getId()),
+                review.getReviewerId());
     }
 
     private List<String> validateEvidence(List<String> evidenceUrls) {

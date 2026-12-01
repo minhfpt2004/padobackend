@@ -20,7 +20,10 @@ import java.util.Set;
         @Index(name = "idx_products_created_at", columnList = "created_at"),
         @Index(name = "idx_products_listing_visibility",
                 columnList = "listing_status,moderation_status,created_at"),
-        @Index(name = "idx_products_owner_listing", columnList = "owner_id,listing_status")
+        @Index(name = "idx_products_owner_listing", columnList = "owner_id,listing_status"),
+        @Index(name = "idx_products_boost_feed",
+                columnList = "listing_status,moderation_status,moderation_hidden,boosted_until,created_at"),
+        @Index(name = "idx_products_boost_expiry", columnList = "boosted_until,id")
 })
 @Getter
 @Setter
@@ -92,6 +95,9 @@ public class Product {
 
     @Column(name = "moderation_reason", length = 2000)
     private String moderationReason;
+
+    @Column(name = "boosted_until")
+    private Instant boostedUntil;
 
     @ElementCollection
     @CollectionTable(name = "product_images", joinColumns = @JoinColumn(name = "product_id"),

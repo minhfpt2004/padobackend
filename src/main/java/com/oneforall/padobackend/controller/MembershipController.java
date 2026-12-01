@@ -7,6 +7,7 @@ import com.oneforall.padobackend.dto.MockPaymentConfirmationResponse;
 import com.oneforall.padobackend.dto.UserMembershipResponse;
 import com.oneforall.padobackend.service.MembershipPaymentService;
 import com.oneforall.padobackend.service.MembershipPlanService;
+import com.oneforall.padobackend.service.LegacyTransactionReadService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -26,10 +28,13 @@ import java.util.List;
 public class MembershipController {
     private final MembershipPlanService planService;
     private final MembershipPaymentService paymentService;
+    private final LegacyTransactionReadService reads;
 
-    public MembershipController(MembershipPlanService planService, MembershipPaymentService paymentService) {
+    public MembershipController(MembershipPlanService planService, MembershipPaymentService paymentService,
+                                LegacyTransactionReadService reads) {
         this.planService = planService;
         this.paymentService = paymentService;
+        this.reads = reads;
     }
 
     @GetMapping("/plans")
@@ -44,19 +49,22 @@ public class MembershipController {
 
     @PostMapping("/payments")
     ResponseEntity<MembershipPaymentResponse> createPayment(
-            @Valid @RequestBody CreateMembershipPaymentRequest request, Authentication authentication) {
+            @Valid @RequestBody CreateMembershipPaymentRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String key,
+            Authentication authentication) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(paymentService.create(authentication.getName(), request));
+                .body(reads.refreshPayment(authentication.getName(),
+                        paymentService.create(authentication.getName(), request, key)));
     }
 
     @GetMapping("/payments")
     List<MembershipPaymentResponse> paymentHistory(Authentication authentication) {
-        return paymentService.history(authentication.getName());
+        return reads.paymentHistory(authentication.getName());
     }
 
     @GetMapping("/payments/{paymentId}")
     MembershipPaymentResponse payment(@PathVariable Long paymentId, Authentication authentication) {
-        return paymentService.findOne(authentication.getName(), paymentId);
+        return reads.payment(authentication.getName(), paymentId);
     }
 
     @PostMapping("/payments/{paymentId}/mock-confirm")

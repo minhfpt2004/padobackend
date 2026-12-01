@@ -6,6 +6,7 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
 class SecurityConfigTests {
@@ -23,5 +24,6 @@ class SecurityConfigTests {
         assertEquals("https://pado-shop.onrender.com",
                 configuration.checkOrigin("https://pado-shop.onrender.com"));
         assertNull(configuration.checkOrigin("https://untrusted.example"));
+        assertTrue(configuration.getAllowedHeaders().contains("Idempotency-Key"));
     }
 }

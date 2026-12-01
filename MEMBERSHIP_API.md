@@ -23,6 +23,8 @@ Keep all receiving-account configuration on the backend. Mock confirmation remai
 
 Returns active plans only. No authentication is required.
 
+The built-in catalog starts with FREE at 0 VND, BOOST at 9,000 VND per credit, PLUS at 39,000 VND per month, and PRO at 99,000 VND per month.
+
 ## Current membership
 
 `GET /membership/me`
@@ -33,6 +35,8 @@ Returns the signed-in user's current plan, Boost balance, activation time, and e
 
 `POST /membership/payments`
 
+Send an optional `Idempotency-Key` header to safely retry creation. The same payer, key, plan and method return the existing attempt. Reusing the key with a different plan or method returns `409`.
+
 ```json
 {
   "planCode": "PLUS",
@@ -41,6 +45,8 @@ Returns the signed-in user's current plan, Boost balance, activation time, and e
 ```
 
 Only `QR` is available when mock mode is disabled. `FREE` cannot be purchased. The response includes `qrImageUrl`, `transferContent`, and the receiving-bank display fields. `PLUS` and `PRO` activate a membership after confirmation; `BOOST` only adds Boost credits.
+
+Each new payment captures the catalog price and Boost quota at checkout. Existing pending Boost purchases retain the catalog quota captured during the pricing upgrade.
 
 ## Mock confirmation (tests/local only)
 
@@ -53,6 +59,10 @@ Confirmation is idempotent. Calling it twice does not grant benefits twice.
 `POST /admin/membership/payments/{id}/confirm`
 
 After verifying the bank statement's amount and transfer content, an administrator confirms the payment. Confirmation is idempotent and activates the associated membership or Boost balance exactly once.
+
+The default confirmation window is 30 minutes. An action at or after the deadline returns `409` and records the attempt as `FAILED`. An expired attempt grants no benefits. Create a new attempt with a new idempotency key if another payment is needed.
+
+Payment reads and the timeout scheduler also mark overdue attempts as `FAILED`. Failed attempts omit the QR image and transfer instructions.
 
 ## Payment history and cancellation
 

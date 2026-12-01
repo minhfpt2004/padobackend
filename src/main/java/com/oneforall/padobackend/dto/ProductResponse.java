@@ -17,12 +17,17 @@ public record ProductResponse(
         boolean sold, boolean moderationHidden, String moderationReason,
         ListingStatus listingStatus, ProductModerationStatus moderationStatus,
         Instant statusChangedAt, long version,
+        boolean boosted, Instant boostedUntil,
         long favoriteCount, boolean favoritedByCurrentUser,
+        BigDecimal sellerRatingAverage, long sellerReviewCount,
         List<String> images, Set<DeliveryType> deliveryOptions,
         Long ownerId, String seller, Instant createdAt, Instant updatedAt
 ) {
     public static ProductResponse from(Product product, long favoriteCount,
-                                       boolean favoritedByCurrentUser) {
+                                       boolean favoritedByCurrentUser,
+                                       BigDecimal sellerRatingAverage,
+                                       long sellerReviewCount,
+                                       Instant now) {
         return new ProductResponse(product.getId(), product.getTitle(), product.getBrand(),
                 product.getCategory(), product.getSize(), product.getColor(), product.getCondition(),
                 product.getPrice(), product.getOriginalPrice(), product.getShippingFee(),
@@ -31,7 +36,10 @@ public record ProductResponse(
                 product.isModerationHidden(), product.getModerationReason(),
                 product.getListingStatus(), product.getModerationStatus(),
                 product.getStatusChangedAt(), product.getVersion(),
+                product.getBoostedUntil() != null && product.getBoostedUntil().isAfter(now),
+                product.getBoostedUntil(),
                 favoriteCount, favoritedByCurrentUser,
+                sellerRatingAverage, sellerReviewCount,
                 List.copyOf(product.getImages()), Set.copyOf(product.getDeliveryOptions()),
                 product.getOwner().getId(), product.getOwner().getEmail(),
                 product.getCreatedAt(), product.getUpdatedAt());

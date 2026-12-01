@@ -4,5 +4,6 @@ public enum ReportTargetType {
     PRODUCT,
     USER,
     CONVERSATION,
-    ORDER
+    ORDER,
+    REVIEW
 }

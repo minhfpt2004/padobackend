@@ -21,6 +21,8 @@ import com.oneforall.padobackend.repository.UserRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Comparator;
 import java.util.Map;
@@ -38,22 +40,25 @@ public class ProductService {
     private final FavoriteRepository favorites;
     private final ProductResponseAssembler responseAssembler;
     private final AuditService auditService;
+    private final Clock clock;
 
     public ProductService(ProductRepository products, UserRepository users, OrderRepository orders,
                           FavoriteRepository favorites, ProductResponseAssembler responseAssembler,
-                          AuditService auditService) {
+                          AuditService auditService, Clock clock) {
         this.products = products;
         this.users = users;
         this.orders = orders;
         this.favorites = favorites;
         this.responseAssembler = responseAssembler;
         this.auditService = auditService;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
     public List<ProductResponse> findAll(String viewerEmail) {
+        Instant now = clock.instant();
         List<Product> visible = products.findAllPublic(
-                ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED);
+                ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED, now);
         return responseAssembler.toResponses(visible, viewerEmail);
     }
 
@@ -61,13 +66,14 @@ public class ProductService {
     public List<ProductResponse> findNearby(double latitude, double longitude, double radiusKm,
                                             int limit, String viewerEmail) {
         validateNearbyRequest(latitude, longitude, radiusKm, limit);
+        Instant now = clock.instant();
         List<Product> nearby = products.findAllPublic(
-                        ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED).stream()
+                        ListingStatus.PUBLISHED, ProductModerationStatus.APPROVED, now).stream()
                 .filter(product -> product.getLatitude() != null && product.getLongitude() != null)
                 .map(product -> new ProductDistance(product, distanceKm(
                         latitude, longitude, product.getLatitude(), product.getLongitude())))
                 .filter(item -> item.distanceKm() <= radiusKm)
-                .sorted(Comparator.comparingDouble(ProductDistance::distanceKm))
+                .sorted(nearbyRanking(now))
                 .limit(limit)
                 .map(ProductDistance::product)
                 .toList();
@@ -218,6 +224,24 @@ public class ProductService {
                 + Math.cos(Math.toRadians(latitudeA)) * Math.cos(Math.toRadians(latitudeB))
                 * Math.sin(longitudeDelta / 2) * Math.sin(longitudeDelta / 2);
         return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1, Math.max(0, value))));
+    }
+
+    private Comparator<ProductDistance> nearbyRanking(Instant now) {
+        Comparator<Instant> newestFirst = Comparator.nullsLast(Comparator.reverseOrder());
+        return Comparator.<ProductDistance, Boolean>comparing(
+                        item -> isActiveBoost(item.product(), now), Comparator.reverseOrder())
+                .thenComparingDouble(ProductDistance::distanceKm)
+                .thenComparing(item -> activeBoostDeadline(item.product(), now), newestFirst)
+                .thenComparing(item -> item.product().getCreatedAt(), newestFirst)
+                .thenComparing(item -> item.product().getId(), Comparator.reverseOrder());
+    }
+
+    private boolean isActiveBoost(Product product, Instant now) {
+        return product.getBoostedUntil() != null && product.getBoostedUntil().isAfter(now);
+    }
+
+    private Instant activeBoostDeadline(Product product, Instant now) {
+        return isActiveBoost(product, now) ? product.getBoostedUntil() : null;
     }
 
     private record ProductDistance(Product product, double distanceKm) {

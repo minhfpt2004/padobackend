@@ -6,6 +6,8 @@ import com.oneforall.padobackend.repository.FavoriteProductSummary;
 import com.oneforall.padobackend.repository.FavoriteRepository;
 import org.springframework.stereotype.Component;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -16,9 +18,15 @@ public class ProductResponseAssembler {
     private static final String GUEST_VIEWER = "";
 
     private final FavoriteRepository favorites;
+    private final ReviewAggregateService reviewAggregates;
+    private final Clock clock;
 
-    public ProductResponseAssembler(FavoriteRepository favorites) {
+    public ProductResponseAssembler(FavoriteRepository favorites,
+                                    ReviewAggregateService reviewAggregates,
+                                    Clock clock) {
         this.favorites = favorites;
+        this.reviewAggregates = reviewAggregates;
+        this.clock = clock;
     }
 
     public ProductResponse toResponse(Product product, String viewerEmail) {
@@ -32,10 +40,21 @@ public class ProductResponseAssembler {
         Map<Long, FavoriteSnapshot> snapshots = new LinkedHashMap<>();
         favorites.summarizeByProductIds(productIds, normalizeViewer(viewerEmail)).forEach(summary ->
                 snapshots.put(summary.getProductId(), FavoriteSnapshot.from(summary)));
+        Map<Long, SellerRatingSnapshot> ratings = reviewAggregates.summarize(
+                products.stream().map(product -> product.getOwner().getId()).distinct().toList());
+        Instant now = clock.instant();
 
         return products.stream().map(product -> {
             FavoriteSnapshot snapshot = snapshots.getOrDefault(product.getId(), FavoriteSnapshot.EMPTY);
-            return ProductResponse.from(product, snapshot.count(), snapshot.favoritedByViewer());
+            SellerRatingSnapshot rating = ratings.getOrDefault(
+                    product.getOwner().getId(), SellerRatingSnapshot.EMPTY);
+            return ProductResponse.from(
+                    product,
+                    snapshot.count(),
+                    snapshot.favoritedByViewer(),
+                    rating.ratingAverage(),
+                    rating.reviewCount(),
+                    now);
         }).toList();
     }
 

@@ -141,8 +141,11 @@ public class ProductListingLifecycleService {
         metadata.put("moderationStatus", product.getModerationStatus().name());
         metadata.put("transition", transition.name());
         if (orderId != null) metadata.put("orderId", orderId);
-        auditService.recordSuccess(auditEvent(transition), actor, AuditTargetType.PRODUCT,
-                saved.getId(), metadata);
+        if (actor == null) {
+            auditService.recordSystemSuccess(auditEvent(transition), AuditTargetType.PRODUCT, saved.getId(), metadata);
+        } else {
+            auditService.recordSuccess(auditEvent(transition), actor, AuditTargetType.PRODUCT, saved.getId(), metadata);
+        }
         return saved;
     }
 

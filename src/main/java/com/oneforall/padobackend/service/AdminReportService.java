@@ -5,18 +5,22 @@ import com.oneforall.padobackend.dto.DismissReportRequest;
 import com.oneforall.padobackend.dto.ReportPageResponse;
 import com.oneforall.padobackend.dto.ReportResponse;
 import com.oneforall.padobackend.dto.ResolveReportRequest;
+import com.oneforall.padobackend.entity.TransactionNotification.Kind;
 import com.oneforall.padobackend.entity.AuditEventType;
 import com.oneforall.padobackend.entity.AuditTargetType;
 import com.oneforall.padobackend.entity.Report;
 import com.oneforall.padobackend.entity.ReportResolutionAction;
 import com.oneforall.padobackend.entity.ReportStatus;
 import com.oneforall.padobackend.entity.ReportTargetType;
+import com.oneforall.padobackend.entity.Review;
+import com.oneforall.padobackend.entity.ReviewModerationStatus;
 import com.oneforall.padobackend.entity.Role;
 import com.oneforall.padobackend.entity.User;
 import com.oneforall.padobackend.entity.UserModerationStatus;
 import com.oneforall.padobackend.exception.ConflictException;
 import com.oneforall.padobackend.exception.ResourceNotFoundException;
 import com.oneforall.padobackend.repository.ReportRepository;
+import com.oneforall.padobackend.repository.ReviewRepository;
 import com.oneforall.padobackend.repository.UserRepository;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
@@ -32,15 +36,19 @@ public class AdminReportService {
     private final ReportRepository reports;
     private final UserRepository users;
     private final ProductModerationService productModerationService;
+    private final ReviewRepository reviews;
     private final AuditService auditService;
+    private final TransactionNotificationService notifications;
 
     public AdminReportService(ReportRepository reports, UserRepository users,
                               ProductModerationService productModerationService,
-                              AuditService auditService) {
+                              ReviewRepository reviews, AuditService auditService, TransactionNotificationService notifications) {
         this.reports = reports;
         this.users = users;
         this.productModerationService = productModerationService;
+        this.reviews = reviews;
         this.auditService = auditService;
+        this.notifications = notifications;
     }
 
     @Transactional(readOnly = true)
@@ -93,6 +101,7 @@ public class AdminReportService {
         Report saved = reports.save(report);
         auditService.recordSuccess(AuditEventType.REPORT_RESOLVED, admin,
                 AuditTargetType.REPORT, saved.getId(), auditMetadata(saved));
+        notifyReporter(saved, Kind.REPORT_RESOLVED);
         return ReportResponse.from(saved, true);
     }
 
@@ -107,13 +116,20 @@ public class AdminReportService {
         Report saved = reports.save(report);
         auditService.recordSuccess(AuditEventType.REPORT_DISMISSED, admin,
                 AuditTargetType.REPORT, saved.getId(), auditMetadata(saved));
+        notifyReporter(saved, Kind.REPORT_DISMISSED);
         return ReportResponse.from(saved, true);
+    }
+
+    private void notifyReporter(Report report, Kind kind) {
+        notifications.enqueueActivity(report.getReporter().getId(), kind, report.getId().toString(), report.getId(),
+                null, report.getResolvedAt());
     }
 
     private void applyAction(Report report, ReportResolutionAction action, String note, User admin) {
         switch (action) {
             case NONE -> { }
             case HIDE_PRODUCT -> hideProduct(report, note, admin);
+            case HIDE_REVIEW -> hideReview(report, admin);
             case WARN_USER -> moderateUser(report, note, admin, UserModerationStatus.WARNED,
                     AuditEventType.USER_WARNED);
             case SUSPEND_USER -> moderateUser(report, note, admin, UserModerationStatus.SUSPENDED,
@@ -126,6 +142,28 @@ public class AdminReportService {
             throw new ConflictException("HIDE_PRODUCT is only valid for product reports");
         }
         productModerationService.reject(report.getTargetId(), note, report.getId(), admin);
+    }
+
+    private void hideReview(Report report, User admin) {
+        if (report.getTargetType() != ReportTargetType.REVIEW) {
+            throw new ConflictException("HIDE_REVIEW is only valid for review reports");
+        }
+        Review review = reviews.findByIdForUpdate(report.getTargetId())
+                .orElseThrow(() -> new ResourceNotFoundException("Review not found"));
+        if (review.getModerationStatus() == ReviewModerationStatus.HIDDEN) {
+            throw new ConflictException("Review is already hidden");
+        }
+        review.hide();
+        Review saved = reviews.saveAndFlush(review);
+        Map<String, Object> metadata = new LinkedHashMap<>();
+        metadata.put("orderId", saved.getOrder().getId());
+        metadata.put("productId", saved.getProductId());
+        metadata.put("reviewerId", saved.getReviewerId());
+        metadata.put("sellerId", saved.getSellerId());
+        metadata.put("ratingBefore", saved.getRating());
+        metadata.put("reportId", report.getId());
+        auditService.recordSuccess(AuditEventType.REVIEW_MODERATION_HIDDEN, admin,
+                AuditTargetType.REVIEW, saved.getId(), metadata);
     }
 
     private void moderateUser(Report report, String note, User admin, UserModerationStatus status,

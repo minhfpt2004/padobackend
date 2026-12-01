@@ -63,6 +63,7 @@ public class SecurityConfig {
                                 "/api/auth/login", "/api/health", "/v3/api-docs/**", "/swagger-ui/**",
                                 "/admin/audit", "/admin/audit/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/users/*/reviews").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/locations/search", "/api/locations/reverse").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/membership/plans").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
@@ -84,7 +85,8 @@ public class SecurityConfig {
                 .distinct()
                 .toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(List.of("Authorization", "Content-Type", "X-Request-ID"));
+        config.setAllowedHeaders(List.of(
+                "Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key"));
         config.setExposedHeaders(List.of("X-Request-ID"));
         config.setAllowCredentials(true);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();

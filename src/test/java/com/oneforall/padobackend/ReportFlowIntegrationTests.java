@@ -107,6 +107,16 @@ class ReportFlowIntegrationTests {
                 .andExpect(jsonPath("$.status").value("RESOLVED"))
                 .andExpect(jsonPath("$.resolutionAction").value("HIDE_PRODUCT"));
 
+        mvc.perform(get("/api/transaction-notifications").header("Authorization", bearer(reporterToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifications.content[0].kind").value("REPORT_RESOLVED"))
+                .andExpect(jsonPath("$.notifications.content[0].activity.targetId").value(reportId))
+                .andExpect(jsonPath("$.notifications.content[0].activity.internalNote").doesNotExist());
+        mvc.perform(get("/api/transaction-notifications").header("Authorization", bearer(sellerToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifications.content[0].kind").value("PRODUCT_REJECTED"))
+                .andExpect(jsonPath("$.notifications.content[0].activity.targetId").value(productId));
+
         mvc.perform(get("/api/products/{id}", productId))
                 .andExpect(status().isNotFound());
 
@@ -146,6 +156,20 @@ class ReportFlowIntegrationTests {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"resolutionNote\":\"No violation found\"}"))
                 .andExpect(status().isConflict());
+        mvc.perform(patch("/api/admin/reports/{id}/claim", reportId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isOk());
+        mvc.perform(patch("/api/admin/reports/{id}/dismiss", reportId)
+                        .header("Authorization", bearer(adminToken))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"resolutionNote\":\"No violation found\"}"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/transaction-notifications").header("Authorization", bearer(reporterToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifications.content[0].kind").value("REPORT_DISMISSED"))
+                .andExpect(jsonPath("$.notifications.content[0].activity.targetId").value(reportId));
     }
 
     @Test

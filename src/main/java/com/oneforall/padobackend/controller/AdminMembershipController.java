@@ -6,6 +6,7 @@ import com.oneforall.padobackend.dto.MockPaymentConfirmationResponse;
 import com.oneforall.padobackend.dto.UpsertMembershipPlanRequest;
 import com.oneforall.padobackend.service.MembershipPaymentService;
 import com.oneforall.padobackend.service.MembershipPlanService;
+import com.oneforall.padobackend.service.LegacyTransactionReadService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,10 +27,13 @@ import java.util.List;
 public class AdminMembershipController {
     private final MembershipPlanService planService;
     private final MembershipPaymentService paymentService;
+    private final LegacyTransactionReadService reads;
 
-    public AdminMembershipController(MembershipPlanService planService, MembershipPaymentService paymentService) {
+    public AdminMembershipController(MembershipPlanService planService, MembershipPaymentService paymentService,
+                                     LegacyTransactionReadService reads) {
         this.planService = planService;
         this.paymentService = paymentService;
+        this.reads = reads;
     }
 
     @GetMapping("/plans")
@@ -57,8 +61,8 @@ public class AdminMembershipController {
     }
 
     @GetMapping("/payments")
-    List<MembershipPaymentResponse> payments() {
-        return paymentService.allPayments();
+    List<MembershipPaymentResponse> payments(Authentication authentication) {
+        return reads.adminPayments(authentication.getName());
     }
 
     @PostMapping("/payments/{paymentId}/confirm")

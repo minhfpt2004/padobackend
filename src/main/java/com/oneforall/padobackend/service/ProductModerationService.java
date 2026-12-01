@@ -1,5 +1,6 @@
 package com.oneforall.padobackend.service;
 
+import com.oneforall.padobackend.entity.TransactionNotification.Kind;
 import com.oneforall.padobackend.entity.AuditEventType;
 import com.oneforall.padobackend.entity.AuditTargetType;
 import com.oneforall.padobackend.entity.OrderStatus;
@@ -14,6 +15,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
+import java.time.Clock;
+import java.time.temporal.ChronoUnit;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -25,41 +28,42 @@ public class ProductModerationService {
 
     private final ProductRepository products;
     private final OrderRepository orders;
-    private final ProductListingLifecycleService lifecycleService;
+    private final OrderService orderService;
     private final AuditService auditService;
+    private final Clock clock;
+    private final TransactionNotificationService notifications;
 
     public ProductModerationService(ProductRepository products, OrderRepository orders,
-                                    ProductListingLifecycleService lifecycleService,
-                                    AuditService auditService) {
+                                    OrderService orderService, AuditService auditService, Clock clock,
+                                    TransactionNotificationService notifications) {
         this.products = products;
         this.orders = orders;
-        this.lifecycleService = lifecycleService;
+        this.orderService = orderService;
         this.auditService = auditService;
+        this.clock = clock;
+        this.notifications = notifications;
     }
 
     @Transactional
     public void reject(Long productId, String reason, Long reportId, User admin) {
         Product product = products.findByIdForUpdate(productId)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found"));
+        boolean newlyRejected = product.getModerationStatus() != ProductModerationStatus.REJECTED;
+        String moderationKey = productId + ":" + product.getVersion();
         List<PurchaseOrder> openOrders = orders.findByProductIdAndStatusInForUpdate(
                 productId, OPEN_ORDER_STATUSES);
-        Instant moderatedAt = Instant.now();
+        Instant moderatedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
         List<PurchaseOrder> confirmedOrders = openOrders.stream()
                 .filter(order -> order.getStatus() == OrderStatus.CONFIRMED)
                 .toList();
 
-        if (!confirmedOrders.isEmpty()) {
-            lifecycleService.releaseReservationForOrder(
-                    productId, confirmedOrders.getFirst().getId(), admin, moderatedAt);
-        }
-
         for (PurchaseOrder order : openOrders) {
-            OrderStatus previousStatus = order.getStatus();
-            order.setStatus(OrderStatus.CANCELLED);
-            order.setCancelledAt(moderatedAt);
-            auditCancelledOrder(order, previousStatus, reportId, admin);
+            Map<String, Object> details = new LinkedHashMap<>();
+            details.put("previousStatus", order.getStatus().name());
+            details.put("reason", "PRODUCT_MODERATION_REJECTED");
+            if (reportId != null) details.put("reportId", reportId);
+            orderService.cancelForModeration(order, admin, moderatedAt, details);
         }
-        orders.saveAll(openOrders);
 
         product.setModerationHidden(true);
         product.setModerationStatus(ProductModerationStatus.REJECTED);
@@ -75,21 +79,11 @@ public class ProductModerationService {
         metadata.put("cancelledConfirmedOrderCount", confirmedOrders.size());
         auditService.recordSuccess(AuditEventType.PRODUCT_MODERATION_HIDDEN, admin,
                 AuditTargetType.PRODUCT, product.getId(), metadata);
+        if (newlyRejected) {
+            notifications.enqueueActivity(product.getOwner().getId(),
+                    Kind.PRODUCT_REJECTED,
+                    moderationKey, productId, product.getTitle(), moderatedAt);
+        }
     }
 
-    private void auditCancelledOrder(PurchaseOrder order, OrderStatus previousStatus,
-                                     Long reportId, User admin) {
-        Map<String, Object> metadata = new LinkedHashMap<>();
-        metadata.put("productId", order.getProductId());
-        metadata.put("buyerUserId", order.getBuyerId());
-        metadata.put("sellerUserId", order.getSellerId());
-        metadata.put("previousStatus", previousStatus.name());
-        metadata.put("status", OrderStatus.CANCELLED.name());
-        metadata.put("totalAmount", order.getTotalAmount());
-        metadata.put("deliveryType", order.getDeliveryType().name());
-        metadata.put("reason", "PRODUCT_MODERATION_REJECTED");
-        metadata.put("reportId", reportId);
-        auditService.recordSuccess(AuditEventType.ORDER_CANCELLED, admin,
-                AuditTargetType.ORDER, order.getId(), metadata);
-    }
 }

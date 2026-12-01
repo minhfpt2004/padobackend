@@ -25,6 +25,8 @@ PENDING --người bán chọn--> CONFIRMED --người mua đã nhận--> COMPLE
 - Chỉ người bán hoặc admin được chọn/xác nhận đơn. Chỉ người mua hoặc admin được đánh dấu đã nhận hàng.
 - Người mua, người bán hoặc admin có thể hủy đơn đang `PENDING`/`CONFIRMED`.
 - Hủy đơn `CONFIRMED` sẽ mở bán lại sản phẩm (`sold=false`).
+- Khi thao tác trên đơn đã hết hạn, backend ghi giao dịch `FAILED/TIMEOUT`, chuyển đơn sang `CANCELLED` và giải phóng giữ chỗ nếu có. Yêu cầu chuyển trạng thái nhận `409`. Thời hạn mặc định là 24 giờ chờ người bán và 7 ngày kể từ lúc xác nhận.
+- Scheduler và các lượt đọc lịch sử hoặc chi tiết order cũng áp dụng timeout. Danh sách ứng viên chờ seller bỏ các đơn đã đến hạn.
 - Sản phẩm có đơn đang hoạt động hoặc đã hoàn tất không thể sửa/xóa.
 - Giá, phí vận chuyển, tên và ảnh sản phẩm được lưu snapshot trong đơn hàng.
 
@@ -33,6 +35,7 @@ PENDING --người bán chọn--> CONFIRMED --người mua đã nhận--> COMPLE
 ```http
 POST /api/orders
 Content-Type: application/json
+Idempotency-Key: order-uuid
 
 {
   "productId": 1,
@@ -49,7 +52,11 @@ Content-Type: application/json
 
 Với `SHIP`, `deliveryAddress` là bắt buộc. Với `MEETUP`, `meetupLocation` là bắt buộc. Hai tọa độ người mua là tùy chọn nhưng phải được gửi cùng nhau. Response thành công là `201 Created` và chứa toàn bộ đơn hàng, `distanceKm` cùng `orderCode` dạng `PD-00001`.
 
+`Idempotency-Key` là tùy chọn khi tạo đơn. Gửi lại cùng khóa và nội dung sẽ trả về đơn đã tạo. Cùng khóa với nội dung khác trả `409`.
+
 ## Lịch sử mua hàng
+
+Response order có phần `transaction` với mã, trạng thái ledger, stage, thời hạn và mã lý do. Dùng `transaction.id` để mở chi tiết qua [Transaction API](TRANSACTION_API.md).
 
 ```http
 GET /api/orders/purchases
@@ -93,6 +100,9 @@ Content-Type: application/json
 ```
 
 Giá trị hợp lệ: `PENDING`, `CONFIRMED`, `COMPLETED`, `CANCELLED`. API từ chối chuyển trạng thái sai luồng hoặc sai vai trò bằng `403`/`409`.
+
+Admin phải gửi `reason` có nội dung và tối đa 2000 ký tự trong yêu cầu cập nhật trạng thái.
+Khi gửi lại thao tác xác nhận hoặc hoàn tất đã được ghi nhận, giữ nguyên lý do. Yêu cầu gửi lại với lý do khác trả `409` và giữ nguyên lịch sử.
 
 ## Dữ liệu demo
 

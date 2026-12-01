@@ -41,6 +41,7 @@ public class AuthService {
     private final PendingRegistrationRepository pendingRegistrations;
     private final RegistrationEmailService registrationEmails;
     private final AuditService auditService;
+    private final ReviewAggregateService reviewAggregates;
     private final SecureRandom secureRandom = new SecureRandom();
     private final long otpExpirationMinutes;
     private final long resendCooldownSeconds;
@@ -53,6 +54,7 @@ public class AuthService {
                        PendingRegistrationRepository pendingRegistrations,
                        RegistrationEmailService registrationEmails,
                        AuditService auditService,
+                       ReviewAggregateService reviewAggregates,
                        @Value("${app.auth.otp.expiration-minutes:5}") long otpExpirationMinutes,
                        @Value("${app.auth.otp.resend-cooldown-seconds:60}") long resendCooldownSeconds,
                        @Value("${app.auth.otp.max-attempts:5}") int maxAttempts,
@@ -65,6 +67,7 @@ public class AuthService {
         this.pendingRegistrations = pendingRegistrations;
         this.registrationEmails = registrationEmails;
         this.auditService = auditService;
+        this.reviewAggregates = reviewAggregates;
         this.otpExpirationMinutes = otpExpirationMinutes;
         this.resendCooldownSeconds = resendCooldownSeconds;
         this.maxAttempts = maxAttempts;
@@ -86,6 +89,8 @@ public class AuthService {
 
             String otp = generateOtp();
             pending.setEmail(email);
+            String displayName = request.displayName();
+            pending.setDisplayName(displayName == null || displayName.isBlank() ? null : displayName.strip());
             pending.setPasswordHash(passwordEncoder.encode(request.password()));
             updateOtp(pending, otp, now);
             pendingRegistrations.save(pending);
@@ -151,6 +156,7 @@ public class AuthService {
 
             User user = new User();
             user.setEmail(email);
+            user.setDisplayName(pending.getDisplayName());
             user.setPasswordHash(pending.getPasswordHash());
             user.setRole(Role.USER);
             user.setMembershipPlan(membershipPlans.findById("FREE").orElse(null));
@@ -198,7 +204,7 @@ public class AuthService {
 
     @Transactional(readOnly = true)
     public UserResponse currentUser(String email) {
-        return UserResponse.from(users.findByEmailIgnoreCase(email)
+        return userResponse(users.findByEmailIgnoreCase(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found")));
     }
 
@@ -226,7 +232,12 @@ public class AuthService {
 
     private AuthResponse authResponse(User user) {
         return new AuthResponse(jwtService.generateToken(user), "Bearer",
-                jwtService.getExpirationSeconds(), UserResponse.from(user));
+                jwtService.getExpirationSeconds(), userResponse(user));
+    }
+
+    private UserResponse userResponse(User user) {
+        SellerRatingSnapshot rating = reviewAggregates.summarize(user.getId());
+        return UserResponse.from(user, rating.ratingAverage(), rating.reviewCount());
     }
 
     private String generateOtp() {

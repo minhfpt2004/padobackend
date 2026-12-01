@@ -91,6 +91,21 @@ class ChatFlowIntegrationTests {
                 .andExpect(jsonPath("$.content").value("Món này còn không bạn?"))
                 .andExpect(jsonPath("$.mine").value(true));
 
+        mvc.perform(get("/api/transaction-notifications")
+                        .header("Authorization", bearer(sellerToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifications.content[?(@.kind == 'CHAT_MESSAGE')].activity.targetId")
+                        .value(org.hamcrest.Matchers.contains((int) conversationId)))
+                .andExpect(jsonPath("$.notifications.content[?(@.kind == 'CHAT_MESSAGE')].activity.content").isEmpty());
+        mvc.perform(get("/api/transaction-notifications")
+                        .header("Authorization", bearer(buyerToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifications.content[?(@.kind == 'CHAT_MESSAGE')]").isEmpty());
+        mvc.perform(get("/api/transaction-notifications")
+                        .header("Authorization", bearer(otherToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifications.content").isEmpty());
+
         mvc.perform(post("/api/chats/conversations/{id}/messages", conversationId)
                         .header("Authorization", bearer(buyerToken))
                         .contentType(MediaType.APPLICATION_JSON)
@@ -115,6 +130,10 @@ class ChatFlowIntegrationTests {
                         .header("Authorization", bearer(sellerToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updatedCount").value(1));
+        mvc.perform(get("/api/transaction-notifications")
+                        .header("Authorization", bearer(sellerToken)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.notifications.content[?(@.kind == 'CHAT_MESSAGE')].readAt").isNotEmpty());
 
         mvc.perform(post("/api/chats/conversations/{id}/messages", conversationId)
                         .header("Authorization", bearer(sellerToken))

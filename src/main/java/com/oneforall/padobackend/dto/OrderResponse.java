@@ -33,9 +33,19 @@ public record OrderResponse(
         Instant createdAt,
         Instant updatedAt,
         Instant completedAt,
-        Instant cancelledAt
+        Instant cancelledAt,
+        Long reviewId,
+        boolean reviewed,
+        Instant reviewEditableUntil,
+        boolean reviewEditableByCurrentUser,
+        boolean sellerResponded,
+        OrderTransactionSummary transaction
 ) {
-    public static OrderResponse from(PurchaseOrder order) {
+    public static OrderResponse from(PurchaseOrder order, Long reviewId,
+                                     Instant reviewEditableUntil,
+                                     boolean reviewEditableByCurrentUser,
+                                     boolean sellerResponded,
+                                     OrderTransactionSummary transaction) {
         return new OrderResponse(
                 order.getId(),
                 "PD-%05d".formatted(order.getId()),
@@ -62,6 +72,12 @@ public record OrderResponse(
                 order.getCreatedAt(),
                 order.getUpdatedAt(),
                 order.getCompletedAt(),
-                order.getCancelledAt());
+                order.getCancelledAt(),
+                reviewId,
+                reviewId != null,
+                reviewEditableUntil,
+                reviewEditableByCurrentUser,
+                sellerResponded,
+                transaction);
     }
 }

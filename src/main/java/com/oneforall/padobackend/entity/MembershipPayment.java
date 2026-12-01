@@ -29,6 +29,7 @@ import java.time.Instant;
 @Setter
 @NoArgsConstructor
 public class MembershipPayment {
+    public static final String SEED_PAYMENT_CODE_PREFIX = "PADOSEED";
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -51,6 +52,9 @@ public class MembershipPayment {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal amount;
 
+    @Column(name = "boost_quota_snapshot")
+    private Integer boostQuotaSnapshot;
+
     @Enumerated(EnumType.STRING)
     @Column(name = "payment_method", nullable = false, length = 20)
     private PaymentMethod paymentMethod;
@@ -70,6 +74,10 @@ public class MembershipPayment {
 
     @PrePersist
     void onCreate() {
-        createdAt = Instant.now();
+        if (createdAt == null) createdAt = Instant.now();
+    }
+
+    public boolean isSeedSimulation() {
+        return mockPayment && paymentCode != null && paymentCode.startsWith(SEED_PAYMENT_CODE_PREFIX);
     }
 }

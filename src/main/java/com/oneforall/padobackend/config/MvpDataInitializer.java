@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.core.annotation.Order;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
@@ -27,6 +28,7 @@ import java.util.List;
 import java.util.Set;
 
 @Component
+@Order(25)
 @ConditionalOnProperty(name = "app.seed.enabled", havingValue = "true")
 public class MvpDataInitializer implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(MvpDataInitializer.class);

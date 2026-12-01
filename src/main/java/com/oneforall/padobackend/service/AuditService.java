@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -39,18 +40,25 @@ public class AuditService {
 
     @Transactional
     public AuditEventResponse record(AuditEventCommand command) {
-        return persist(command);
+        return persist(command, null);
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public AuditEventResponse recordIsolated(AuditEventCommand command) {
-        return persist(command);
+        return persist(command, null);
     }
 
     @Transactional
     public AuditEventResponse recordSuccess(AuditEventType eventType, User actor,
                                             AuditTargetType targetType, Object targetId,
                                             Map<String, Object> metadata) {
+        return recordSuccessAt(eventType, actor, targetType, targetId, metadata, null);
+    }
+
+    @Transactional
+    public AuditEventResponse recordSuccessAt(AuditEventType eventType, User actor,
+                                              AuditTargetType targetType, Object targetId,
+                                              Map<String, Object> metadata, Instant occurredAt) {
         Objects.requireNonNull(actor, "Audit actor is required");
         return persist(new AuditEventCommand(
                 eventType,
@@ -66,13 +74,20 @@ public class AuditService {
                 null,
                 metadata,
                 null
-        ));
+        ), occurredAt);
     }
 
     @Transactional
     public AuditEventResponse recordSystemSuccess(AuditEventType eventType,
                                                   AuditTargetType targetType, Object targetId,
                                                   Map<String, Object> metadata) {
+        return recordSystemSuccessAt(eventType, targetType, targetId, metadata, null);
+    }
+
+    @Transactional
+    public AuditEventResponse recordSystemSuccessAt(AuditEventType eventType,
+                                                    AuditTargetType targetType, Object targetId,
+                                                    Map<String, Object> metadata, Instant occurredAt) {
         return persist(new AuditEventCommand(
                 eventType,
                 AuditOutcome.SUCCESS,
@@ -87,10 +102,10 @@ public class AuditService {
                 null,
                 metadata,
                 null
-        ));
+        ), occurredAt);
     }
 
-    private AuditEventResponse persist(AuditEventCommand command) {
+    private AuditEventResponse persist(AuditEventCommand command, Instant occurredAt) {
         Objects.requireNonNull(command, "Audit command is required");
         Objects.requireNonNull(command.eventType(), "Audit event type is required");
         AuditOutcome outcome = Objects.requireNonNull(command.outcome(), "Audit outcome is required");
@@ -104,7 +119,7 @@ public class AuditService {
                 firstPresent(command.requestId(), requestContext == null ? null : requestContext.requestId()),
                 firstPresent(command.ipAddress(), requestContext == null ? null : requestContext.ipAddress()),
                 firstPresent(command.userAgent(), requestContext == null ? null : requestContext.userAgent()),
-                requestMetadata(command.metadata(), requestContext), clean(command.errorCode())
+                requestMetadata(command.metadata(), requestContext), clean(command.errorCode()), occurredAt
         );
         return AuditEventResponse.from(events.save(event));
     }

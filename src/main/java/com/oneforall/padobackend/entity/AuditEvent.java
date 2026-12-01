@@ -101,7 +101,7 @@ public class AuditEvent {
                       Long actorUserId, Long subjectUserId, String actorEmail, Role actorRole,
                       AuditTargetType targetType, String targetId,
                       String requestId, String ipAddress, String userAgent,
-                      Map<String, Object> metadata, String errorCode) {
+                      Map<String, Object> metadata, String errorCode, Instant createdAt) {
         this.category = eventType.getCategory();
         this.eventType = eventType;
         this.outcome = outcome;
@@ -117,11 +117,12 @@ public class AuditEvent {
         this.userAgent = userAgent;
         this.metadata = new LinkedHashMap<>(metadata);
         this.errorCode = errorCode;
+        this.createdAt = createdAt;
     }
 
     @PrePersist
     void onCreate() {
-        createdAt = Instant.now();
+        if (createdAt == null) createdAt = Instant.now();
     }
 
     public Map<String, Object> getMetadata() {
