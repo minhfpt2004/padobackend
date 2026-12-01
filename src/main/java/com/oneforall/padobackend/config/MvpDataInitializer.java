@@ -1,5 +1,6 @@
 package com.oneforall.padobackend.config;
 
+import com.oneforall.padobackend.seed.SeedProductPhotos;
 import com.oneforall.padobackend.entity.DeliveryType;
 import com.oneforall.padobackend.entity.OrderStatus;
 import com.oneforall.padobackend.entity.ListingStatus;
@@ -24,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.List;
 import java.util.Set;
 
 @Component
@@ -66,35 +66,30 @@ public class MvpDataInitializer implements ApplicationRunner {
                 "Như mới", "420000", "1290000", "30000",
                 "Áo khoác denim form unisex, chất vải dày vừa và không có lỗi sử dụng.",
                 "Dọn tủ cuối mùa", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(linh, "Áo sơ mi linen tối giản", "Muji", "Áo sơ mi", "L", "Trắng kem",
                 "Tốt", "280000", "690000", "25000",
                 "Sơ mi linen thoáng mát, hợp đi làm và đi chơi, đã giặt sạch trước khi đăng.",
                 "Không còn đúng size", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1598033129183-c4f50c736f10?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         Product completedProduct = seed(product(linh, "Túi đeo chéo da nâu", "Charles & Keith", "Túi", "Freesize", "Nâu",
                 "Như mới", "550000", "1490000", "30000",
                 "Túi nhỏ gọn, khóa và dây đeo còn tốt, phù hợp dùng hằng ngày.",
                 "Ít sử dụng", "Quận 1, TP.HCM", 10.7756, 106.7019, true,
-                List.of("https://images.unsplash.com/photo-1553062407-98eeb64c6a62?w=900"),
                 Set.of(DeliveryType.SHIP)));
 
         seed(product(linh, "Mũ bucket local brand", "DirtyCoins", "Phụ kiện", "Freesize", "Đen",
                 "Tốt", "160000", "350000", "20000",
                 "Mũ bucket màu đen dễ phối đồ, form đứng và logo còn nguyên vẹn.",
                 "Đổi phong cách", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1521369909029-2afed882baee?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         Product pendingProduct = seed(product(minh, "Đầm hoa midi mùa hè", "Zara", "Đầm", "S", "Hoa xanh",
                 "Như mới", "390000", "1190000", "25000",
                 "Đầm midi vải nhẹ, có lớp lót, mặc hai lần và không bị xù hay phai màu.",
                 "Không còn phù hợp", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1595777457583-95e059d581b8?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seedOrder(completedProduct, buyer, DeliveryType.SHIP, OrderStatus.COMPLETED,
@@ -108,105 +103,90 @@ public class MvpDataInitializer implements ApplicationRunner {
                 "Tốt", "620000", "1800000", "35000",
                 "Sneaker trắng dễ phối đồ, đế còn tốt, có hộp và dây giày dự phòng.",
                 "Chật size", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1549298916-b41d501d3772?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(minh, "Quần jeans ống rộng", "Uniqlo", "Quần", "M", "Xanh nhạt",
                 "Như mới", "310000", "799000", "25000",
                 "Jeans ống rộng cạp cao, form đẹp, chất vải mềm và phù hợp đi học hoặc đi làm.",
                 "Mua nhầm size", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1542272604-787c3835535d?w=900"),
                 Set.of(DeliveryType.SHIP)));
 
         seed(product(minh, "Áo thun graphic unisex", "Hades", "Áo thun", "L", "Xám",
                 "Tốt", "190000", "420000", "20000",
                 "Áo thun form rộng, hình in còn rõ, không rách và không có vết bẩn.",
                 "Dọn tủ", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(linh, "Áo len cổ lọ màu be", "Uniqlo", "Áo", "M", "Be",
                 "Như mới", "240000", "690000", "25000",
                 "Áo len cổ lọ dệt mịn, giữ ấm tốt, không xù lông và không bai cổ.",
                 "Ít mặc trong thời tiết TP.HCM", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1434389677669-e08b4cac3105?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(linh, "Quần kaki ống suông công sở", "COS", "Quần", "M", "Be",
                 "Tốt", "330000", "1250000", "30000",
                 "Quần kaki lưng cao, ống suông dễ phối áo sơ mi hoặc áo thun, đường may còn chắc chắn.",
                 "Đổi phong cách", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1594633312681-425c7b97ccd1?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(linh, "Váy tennis xếp ly trắng", "H&M", "Váy/Đầm", "S", "Trắng",
                 "Như mới", "180000", "499000", "20000",
                 "Váy tennis xếp ly có quần bảo hộ bên trong, form đứng và chưa có vết ố.",
                 "Mua nhầm size", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1583496661160-fb5886a0aaaa?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(linh, "Giày loafer da đen", "Pedro", "Giày", "38", "Đen",
                 "Tốt", "480000", "1590000", "35000",
                 "Loafer da mềm, đế thấp dễ đi, phần mũi và gót không trầy xước đáng kể.",
                 "Không còn đi thường xuyên", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1543163521-1bf539c55dd2?w=900"),
                 Set.of(DeliveryType.SHIP)));
 
         seed(product(linh, "Túi tote canvas tối giản", "Muji", "Túi xách", "Freesize", "Trắng kem",
                 "Tốt", "150000", "390000", "20000",
                 "Túi tote canvas dày, có ngăn nhỏ bên trong, quai túi chắc và đã được vệ sinh sạch.",
                 "Có quá nhiều túi", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1584917865442-de89df76afd3?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(linh, "Áo blazer oversized màu kem", "Mango", "Áo khoác", "L", "Kem",
                 "Như mới", "520000", "1690000", "30000",
                 "Blazer dáng rộng có lớp lót, vai đứng form, phù hợp đi làm hoặc phối phong cách tối giản.",
                 "Form rộng hơn mong đợi", "Quận 1, TP.HCM", 10.7756, 106.7019, false,
-                List.of("https://images.unsplash.com/photo-1591047139829-d91aecb6caea?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(minh, "Áo polo navy thêu logo", "Lacoste", "Áo", "L", "Xanh navy",
                 "Tốt", "360000", "1450000", "25000",
                 "Áo polo cotton thoáng, cổ áo còn đứng và logo thêu nguyên vẹn.",
                 "Không còn hợp phong cách", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1627225924765-552d49cf47ad?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(minh, "Quần short denim xanh nhạt", "Zara", "Quần", "M", "Xanh nhạt",
                 "Như mới", "220000", "699000", "25000",
                 "Quần short denim cạp cao, chất vải mềm, mặc hai lần và không bị giãn form.",
                 "Mua dư", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1591195853828-11db59a44f6b?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(minh, "Váy lụa hai dây dự tiệc", "Mango", "Váy/Đầm", "S", "Đỏ đô",
                 "Như mới", "410000", "1390000", "25000",
                 "Váy lụa hai dây dáng midi, có khóa kéo sau lưng, bề mặt vải không xước.",
                 "Đã dùng cho một sự kiện", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1566174053879-31528523f8ae?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(minh, "Áo hoodie zip màu xám", "H&M", "Áo khoác", "L", "Xám",
                 "Tốt", "290000", "899000", "30000",
                 "Hoodie khóa kéo form rộng, nỉ mềm, khóa hoạt động tốt và bo tay chưa giãn.",
                 "Dọn tủ cuối năm", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1556821840-3a63f95609a7?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(minh, "Giày chạy bộ Nike đỏ", "Nike", "Giày", "40", "Đỏ",
                 "Tốt", "690000", "2290000", "35000",
                 "Giày chạy bộ nhẹ, đệm còn đàn hồi tốt, đế chỉ mòn nhẹ và đã được vệ sinh.",
                 "Đổi sang dòng giày khác", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=900"),
                 Set.of(DeliveryType.MEETUP, DeliveryType.SHIP)));
 
         seed(product(minh, "Kính mát gọng nâu cổ điển", "Ray-Ban", "Phụ kiện", "Freesize", "Nâu",
                 "Như mới", "750000", "2890000", "20000",
                 "Kính mát gọng nâu kiểu cổ điển, tròng không xước, đi kèm hộp và khăn lau.",
                 "Ít sử dụng", "Quận 3, TP.HCM", 10.7844, 106.6844, false,
-                List.of("https://images.unsplash.com/photo-1511499767150-a48a237f0083?w=900"),
                 Set.of(DeliveryType.SHIP)));
 
         log.info("MVP sample data is ready: {} users, {} products and {} orders in the database",
@@ -275,7 +255,7 @@ public class MvpDataInitializer implements ApplicationRunner {
                             String color, String condition, String price, String originalPrice,
                             String shippingFee, String description, String reason,
                             String sellerLocation, Double latitude, Double longitude, boolean sold,
-                            List<String> images, Set<DeliveryType> deliveryOptions) {
+                            Set<DeliveryType> deliveryOptions) {
         Product product = new Product();
         product.setOwner(owner);
         product.setTitle(title);
@@ -294,7 +274,7 @@ public class MvpDataInitializer implements ApplicationRunner {
         product.setLongitude(longitude);
         product.setSold(sold);
         product.setListingStatus(sold ? ListingStatus.SOLD : ListingStatus.PUBLISHED);
-        product.getImages().addAll(images);
+        product.getImages().addAll(SeedProductPhotos.forMvpListing(title));
         product.getDeliveryOptions().addAll(deliveryOptions);
         return product;
     }

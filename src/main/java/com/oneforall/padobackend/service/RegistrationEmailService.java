@@ -5,10 +5,15 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -16,52 +21,75 @@ import java.util.Map;
 @Service
 public class RegistrationEmailService {
     private static final Logger log = LoggerFactory.getLogger(RegistrationEmailService.class);
+    static final String DELIVERY_ERROR = "Không thể gửi email xác minh. Vui lòng thử lại sau.";
 
     private final String provider;
     private final String resendApiKey;
     private final String from;
     private final RestClient resendClient;
+    private final AppsScriptRegistrationEmailService appsScript;
 
     public RegistrationEmailService(
             @Value("${app.email.provider:log}") String provider,
             @Value("${app.email.resend.api-key:}") String resendApiKey,
-            @Value("${app.email.from:PADO <onboarding@resend.dev>}") String from,
-            @Value("${app.email.resend.url:https://api.resend.com/emails}") String resendUrl
+            @Value("${app.email.from:}") String from,
+            @Value("${app.email.resend.url:https://api.resend.com/emails}") String resendUrl,
+            AppsScriptRegistrationEmailService appsScript
     ) {
         this.provider = provider.trim().toLowerCase(Locale.ROOT);
         this.resendApiKey = resendApiKey.trim();
         this.from = from.trim();
-        this.resendClient = RestClient.create(resendUrl);
+        this.appsScript = appsScript;
+        var transport = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(4)).build();
+        var requestFactory = new JdkClientHttpRequestFactory(transport);
+        requestFactory.setReadTimeout(Duration.ofSeconds(8));
+        this.resendClient = RestClient.builder().baseUrl(resendUrl).requestFactory(requestFactory).build();
+    }
+
+    boolean usesLocalLog() {
+        return "log".equals(provider);
     }
 
     public String sendRegistrationOtp(String email, String otp, long expiresInMinutes) {
-        if ("log".equals(provider)) {
+        if (usesLocalLog()) {
             log.warn("LOCAL OTP delivery for {}: {} (expires in {} minutes)", email, otp, expiresInMinutes);
             return "LOCAL_LOG";
         }
-        if (!"resend".equals(provider)) {
-            throw new EmailDeliveryException("Unsupported email provider: " + provider);
+        if ("apps-script".equals(provider)) {
+            appsScript.send(email, otp, expiresInMinutes);
+            return "EMAIL";
         }
-        if (resendApiKey.isBlank()) {
-            throw new EmailDeliveryException("RESEND_API_KEY is required when EMAIL_PROVIDER=resend");
+        if (!"resend".equals(provider)) {
+            log.error("Unsupported registration email provider");
+            throw new EmailDeliveryException(DELIVERY_ERROR);
+        }
+        if (resendApiKey.isBlank() || from.isBlank()) {
+            log.error("Registration email requires RESEND_API_KEY and EMAIL_FROM");
+            throw new EmailDeliveryException(DELIVERY_ERROR);
         }
 
         Map<String, Object> payload = Map.of(
                 "from", from,
                 "to", List.of(email),
                 "subject", "[PADO] Mã xác minh đăng ký",
+                "text", "Mã xác minh đăng ký PADO của bạn là %s, có hiệu lực trong %d phút."
+                        .formatted(otp, expiresInMinutes),
                 "html", html(otp, expiresInMinutes)
         );
         try {
             resendClient.post()
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + resendApiKey)
+                    .contentType(MediaType.APPLICATION_JSON)
                     .body(payload)
                     .retrieve()
                     .toBodilessEntity();
             return "EMAIL";
+        } catch (RestClientResponseException exception) {
+            log.error("Resend rejected registration email with HTTP {}", exception.getStatusCode().value());
+            throw new EmailDeliveryException(DELIVERY_ERROR);
         } catch (RestClientException exception) {
-            log.error("Could not send registration OTP to {} through Resend", email, exception);
-            throw new EmailDeliveryException("Could not send the verification email. Please try again later.", exception);
+            log.error("Resend request for registration email failed ({})", exception.getClass().getSimpleName());
+            throw new EmailDeliveryException(DELIVERY_ERROR);
         }
     }
 

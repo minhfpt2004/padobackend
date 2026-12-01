@@ -63,6 +63,8 @@ public class SecurityConfig {
                                 "/api/auth/login", "/api/health", "/v3/api-docs/**", "/swagger-ui/**",
                                 "/admin/audit", "/admin/audit/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/products", "/api/products/**").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/seed-images/**").permitAll()
+                        .requestMatchers(HttpMethod.HEAD, "/seed-images/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/users/*/reviews").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/locations/search", "/api/locations/reverse").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/membership/plans").permitAll()

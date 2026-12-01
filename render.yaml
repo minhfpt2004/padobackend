@@ -65,9 +65,13 @@ services:
       - key: VIETQR_TEMPLATE
         value: compact2
       - key: EMAIL_PROVIDER
-        value: log
+        value: apps-script
+      - key: APPS_SCRIPT_OTP_URL
+        sync: false
+      - key: APPS_SCRIPT_OTP_SECRET
+        sync: false
       - key: AUTH_OTP_EXPOSE_CODE
-        value: "true"
+        value: "false"
       - key: AUTH_OTP_EXPIRATION_MINUTES
         value: "5"
       - key: AUTH_OTP_RESEND_COOLDOWN_SECONDS

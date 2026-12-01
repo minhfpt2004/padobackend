@@ -71,7 +71,7 @@ public class AuthService {
         this.otpExpirationMinutes = otpExpirationMinutes;
         this.resendCooldownSeconds = resendCooldownSeconds;
         this.maxAttempts = maxAttempts;
-        this.fixedOtp = fixedOtp.trim();
+        this.fixedOtp = registrationEmails.usesLocalLog() ? fixedOtp.trim() : "";
         this.exposeDevelopmentOtp = exposeDevelopmentOtp;
     }
 

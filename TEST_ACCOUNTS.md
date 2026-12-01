@@ -66,3 +66,11 @@ Trên web local, dùng `mailinh.ng@gmail.com` để xem **Đơn bán** và **L�
 Với batch cũ trên database local, bật cả hai seed runner và dùng mật khẩu seed ban đầu khi khởi động lại backend. Email tài khoản và email lưu trên thanh toán được cập nhật ngay trên ID cũ. Mô tả tin và ghi chú đơn còn dùng nội dung gốc sẽ nhận nội dung mới. Số tiền, số lượt Boost và lịch sử giao dịch giữ nguyên.
 
 Trên Supabase dùng chung, 18 đơn seed đã hoàn tất được ghi nhận vào tháng 11/2026, với GMV 5.130.000 ₫. [Script điều chỉnh ngày](src/main/resources/db/seed/move-marketplace-gmv-to-november.sql) mặc định chạy thử và rollback. Khi cần áp dụng cho bản sao dữ liệu của batch gốc, chạy bằng `psql -X -v ON_ERROR_STOP=1 -v apply=true -f src/main/resources/db/seed/move-marketplace-gmv-to-november.sql` trên bản sao đó.
+
+### Album ảnh seed
+
+Mỗi tin mua bán/Boost và tin demo MVP có ba ảnh minh họa. Ảnh nằm trong [thư mục seed-images](src/main/resources/static/seed-images), theo thứ tự toàn món, mặt sau hoặc góc thay thế, rồi cận chất liệu. Ảnh tạo bằng ImageGen dựa trên mô tả của tin và tham khảo cách chụp [trong tin bán lại này](https://poshmark.com/listing/New-White-lightweight-long-sleeve-cotton-linen-blend-hooded-button-down-shirt-670adb61f9927c5bc6866dfc).
+
+Prompt dùng cùng một món với đúng màu, phom, chất liệu và chi tiết trong ba khung. Ảnh trông như người bán chụp điện thoại ở nhà, với ánh sáng cửa sổ, nếp gấp tự nhiên và nền như ga giường, tủ gỗ hoặc cửa phòng. Hai khung đầu thấy trọn món, khung cuối cho thấy đường may, khóa, đế hoặc bề mặt vải tùy sản phẩm.
+
+Triển khai frontend hỗ trợ đường dẫn `/seed-images/` trước backend mới. Khi backend khởi động, tác vụ `SEED_PRODUCT_PHOTOS_MIGRATION_ENABLED` cập nhật các tin seed còn dùng đúng ảnh mẫu gốc và ảnh thu nhỏ tương ứng trong đơn. Tác vụ mặc định được bật để dữ liệu cũ nhận ảnh cùng bản triển khai backend.

@@ -4,6 +4,7 @@ import com.oneforall.padobackend.entity.BoostLedgerEntry;
 import com.oneforall.padobackend.entity.BoostSourceType;
 import com.oneforall.padobackend.entity.DeliveryType;
 import com.oneforall.padobackend.entity.ListingStatus;
+import com.oneforall.padobackend.entity.PurchaseOrder;
 import com.oneforall.padobackend.entity.TransactionStatus;
 import com.oneforall.padobackend.repository.BoostLedgerRepository;
 import com.oneforall.padobackend.repository.AppSchemaMigrationRepository;
@@ -19,12 +20,14 @@ import jakarta.persistence.EntityManager;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.util.List;
 import java.util.Map;
 
 import static java.util.stream.Collectors.counting;
@@ -35,7 +38,8 @@ import static org.assertj.core.api.Assertions.assertThat;
         "spring.datasource.url=jdbc:h2:mem:pado-marketplace-seed;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
         "app.membership-seed.enabled=true",
         "app.membership-seed.password=" + MembershipAccountSeedIntegrationTests.PASSWORD,
-        "app.marketplace-seed.enabled=true"
+        "app.marketplace-seed.enabled=true",
+        "app.migrations.seed-product-photos.enabled=true"
 })
 @ActiveProfiles("demo")
 class MarketplaceSeedIntegrationTests {
@@ -53,12 +57,14 @@ class MarketplaceSeedIntegrationTests {
     @Autowired AppSchemaMigrationRepository migrations;
     @Autowired JdbcTemplate jdbc;
     @Autowired EntityManager entityManager;
+    @Autowired SeedProductPhotoMigration photoMigration;
 
     @Test
     @Transactional
     void writesOrdersAndSpendsExistingCreditsThroughTheNormalFlows() {
         assertThat(orders.count()).isEqualTo(25);
         assertThat(products.count()).isEqualTo(42);
+        assertThat(products.findAll()).extracting(product -> product.getImages().getFirst()).doesNotHaveDuplicates();
         assertThat(products.findAll()).extracting(product -> product.getDescription()).doesNotHaveDuplicates();
         var activities = MarketplaceSeedFixture.activities();
         var scopes = activities.stream().map(activity -> MarketplaceSeedService.orderScope(activity.number(),
@@ -74,6 +80,11 @@ class MarketplaceSeedIntegrationTests {
                     .orElseThrow();
             var order = orders.findById(transaction.getReferenceId()).orElseThrow();
             var product = products.findById(order.getProductId()).orElseThrow();
+            assertThat(product.getImages()).containsExactlyElementsOf(activity.listing().gallery().images());
+            assertThat(order.getProductImageUrl()).isEqualTo(product.getImages().getFirst());
+            for (String image : product.getImages()) {
+                assertThat(new ClassPathResource("static" + image).exists()).as(image).isTrue();
+            }
             var expectedListingStatus = switch (activity.status()) {
                 case COMPLETED -> ListingStatus.SOLD;
                 case CONFIRMED -> ListingStatus.RESERVED;
@@ -122,6 +133,47 @@ class MarketplaceSeedIntegrationTests {
         assertThat(membershipSeed.seed(MembershipAccountSeedIntegrationTests.PASSWORD).existingPayments()).isEqualTo(80);
         assertThat(orders.count()).isEqualTo(25);
         assertThat(boosts.count()).isEqualTo(105);
+    }
+
+    @Test
+    @Transactional
+    void refreshesLegacySeedImagesAndKeepsCustomGalleries() {
+        var activities = MarketplaceSeedFixture.activities();
+        var activity = activities.getFirst();
+        var order = seedOrder(activity);
+        var customOrder = seedOrder(activities.get(1));
+        var gallery = activity.listing().gallery();
+        var customGallery = List.of("https://example.test/owner-uploaded.jpg");
+        var oldProduct = products.findById(order.getProductId()).orElseThrow();
+        oldProduct.getImages().clear();
+        oldProduct.getImages().add(gallery.legacyCover());
+        order.setProductImageUrl(gallery.legacyCover());
+        var editedProduct = products.findById(customOrder.getProductId()).orElseThrow();
+        editedProduct.getImages().clear();
+        editedProduct.getImages().addAll(customGallery);
+        entityManager.flush();
+        entityManager.clear();
+
+        photoMigration.run(null);
+        entityManager.flush();
+        entityManager.clear();
+        photoMigration.run(null);
+
+        assertThat(products.findById(order.getProductId()).orElseThrow().getImages())
+                .containsExactlyElementsOf(gallery.images());
+        assertThat(orders.findById(order.getId()).orElseThrow().getProductImageUrl())
+                .isEqualTo(gallery.images().getFirst());
+        assertThat(products.findById(customOrder.getProductId()).orElseThrow().getImages())
+                .containsExactlyElementsOf(customGallery);
+        assertThat(orders.count()).isEqualTo(25);
+        assertThat(boosts.count()).isEqualTo(105);
+    }
+
+    private PurchaseOrder seedOrder(MarketplaceSeedFixture.Activity activity) {
+        var buyer = users.findByEmailIgnoreCase(activity.buyer().email()).orElseThrow();
+        var transaction = ledger.findByIdempotencyKey(MarketplaceSeedService.orderScope(activity.number(), buyer.getId()))
+                .orElseThrow();
+        return orders.findById(transaction.getReferenceId()).orElseThrow();
     }
 
     @Test

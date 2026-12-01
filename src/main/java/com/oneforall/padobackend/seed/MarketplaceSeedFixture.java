@@ -6,7 +6,9 @@ import com.oneforall.padobackend.entity.OrderStatus;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 final class MarketplaceSeedFixture {
@@ -23,25 +25,25 @@ final class MarketplaceSeedFixture {
 
     private static final List<Garment> WARDROBE = List.of(
             new Garment("Áo sơ mi linen tay dài", "Muji", "Áo", "M", "Trắng kem", 235, 690,
-                    "Vải linen mỏng thoáng, cổ và cổ tay còn sạch, có cúc dự phòng.", "1598033129183-c4f50c736f10"),
+                    "Vải linen mỏng thoáng, cổ và cổ tay còn sạch, có cúc dự phòng.", "1598033129183-c4f50c736f10", "linen"),
             new Garment("Quần jeans cạp cao ống đứng", "Uniqlo", "Quần", "M", "Xanh", 275, 799,
-                    "Denim mềm, gấu chưa cắt, khóa kéo và đường chỉ còn tốt.", "1542272604-787c3835535d"),
+                    "Denim mềm, gấu chưa cắt, khóa kéo và đường chỉ còn tốt.", "1542272604-787c3835535d", "jeans"),
             new Garment("Đầm hoa midi cổ vuông", "Zara", "Váy/Đầm", "S", "Xanh", 320, 999,
-                    "Có lớp lót mỏng, khóa lưng trơn, chiều dài qua gối.", "1595777457583-95e059d581b8"),
+                    "Có lớp lót mỏng, khóa lưng trơn, chiều dài qua gối.", "1595777457583-95e059d581b8", "floral"),
             new Garment("Áo hoodie khóa kéo", "H&M", "Áo khoác", "L", "Xám", 260, 749,
-                    "Nỉ dày vừa, khóa kéo hoạt động tốt, bo tay còn ôm.", "1556821840-3a63f95609a7"),
+                    "Nỉ dày vừa, khóa kéo hoạt động tốt, bo tay còn ôm.", "1556821840-3a63f95609a7", "hoodie"),
             new Garment("Áo thun cotton cổ tròn", "H&M", "Áo", "M", "Trắng", 105, 299,
-                    "Dáng rộng vừa, cổ áo còn đứng, mặt vải không có vết ố.", "1521572163474-6864f9cf17ab"),
+                    "Dáng rộng vừa, cổ áo còn đứng, mặt vải không có vết ố.", "1521572163474-6864f9cf17ab", "tee"),
             new Garment("Chân váy tennis xếp ly", "H&M", "Váy/Đầm", "S", "Trắng", 165, 499,
-                    "Nếp ly vẫn rõ, có quần lót bảo hộ và khóa bên hông.", "1583496661160-fb5886a0aaaa"),
+                    "Nếp ly vẫn rõ, có quần lót bảo hộ và khóa bên hông.", "1583496661160-fb5886a0aaaa", "tennis"),
             new Garment("Áo len cổ lọ dệt mịn", "Uniqlo", "Áo", "L", "Be", 215, 590,
-                    "Vải len mềm, tay dài, phần cổ áo không bai.", "1434389677669-e08b4cac3105"),
+                    "Vải len mềm, tay dài, phần cổ áo không bai.", "1434389677669-e08b4cac3105", "turtleneck"),
             new Garment("Quần kaki lưng cao ống suông", "COS", "Quần", "M", "Be", 285, 890,
-                    "Vải kaki đứng dáng, gấu nguyên, túi hai bên còn tốt.", "1594633312681-425c7b97ccd1"),
+                    "Vải kaki đứng dáng, gấu nguyên, túi hai bên còn tốt.", "1594633312681-425c7b97ccd1", "chinos"),
             new Garment("Váy lụa midi hai dây", "Mango", "Váy/Đầm", "S", "Đỏ", 355, 1190,
-                    "Vải rũ, bề mặt còn mịn, dây vai không sờn.", "1566174053879-31528523f8ae"),
+                    "Vải rũ, bề mặt còn mịn, dây vai không sờn.", "1566174053879-31528523f8ae", "red-dress"),
             new Garment("Áo blazer một hàng cúc", "Mango", "Áo khoác", "M", "Kem", 395, 1490,
-                    "Vai đứng vừa, có lớp lót và đủ cúc nguyên bản.", "1591047139829-d91aecb6caea"));
+                    "Vai đứng vừa, có lớp lót và đủ cúc nguyên bản.", "1591047139829-d91aecb6caea", "blazer"));
 
     // Each line follows the order of the marketplace scenarios below.
     private static final List<String> COPY = """
@@ -77,6 +79,7 @@ final class MarketplaceSeedFixture {
     static List<Activity> activities() {
         var accounts = MembershipSeedFixture.scenarios();
         var activities = new ArrayList<Activity>();
+        var albumNumbers = new HashMap<String, Integer>();
         for (int marketIndex = 0; marketIndex < MARKETS.size(); marketIndex++) {
             Market market = MARKETS.get(marketIndex);
             var local = accounts.stream().filter(account -> account.locationLabel().equals(market.city())).toList();
@@ -93,9 +96,10 @@ final class MarketplaceSeedFixture {
                     default -> OrderStatus.COMPLETED;
                 };
                 String[] copy = COPY.get(index).split("\\|", -1);
-                Listing listing = WARDROBE.get(index % WARDROBE.size()).listing(market, index, copy[0], copy[1]);
+                Listing listing = WARDROBE.get(index % WARDROBE.size()).listing(market, index, copy[0], copy[1], albumNumbers);
                 Listing boostListing = status == OrderStatus.COMPLETED && index < 9
-                        ? listing : WARDROBE.get((index + 3) % WARDROBE.size()).listing(market, index + 1, copy[2], copy[3]);
+                        ? listing : WARDROBE.get((index + 3) % WARDROBE.size())
+                                .listing(market, index + 1, copy[2], copy[3], albumNumbers);
                 activities.add(new Activity(index + 1, seller, buyer, market, listing, boostListing,
                         index % 3 == 0 ? DeliveryType.MEETUP : DeliveryType.SHIP, status,
                         copy[4].isBlank() ? null : copy[4]));
@@ -112,19 +116,30 @@ final class MarketplaceSeedFixture {
         String label() { return district + ", " + city; }
     }
 
-    record Listing(ProductRequest request, String previousDescription, String previousReason) {}
+    record Listing(ProductRequest request, String previousDescription, String previousReason,
+                   SeedProductPhotos.Gallery gallery) {}
 
     private record Garment(String title, String brand, String category, String size, String color, int price,
-                           int originalPrice, String description, String photo) {
-        Listing listing(Market market, int index, String description, String reason) {
+                           int originalPrice, String description, SeedProductPhotos.Gallery gallery) {
+        Garment(String title, String brand, String category, String size, String color, int price,
+                int originalPrice, String description, String previousPhoto, String gallery) {
+            this(title, brand, category, size, color, price, originalPrice, description,
+                    new SeedProductPhotos.Gallery(previousPhoto, gallery));
+        }
+
+        Listing listing(Market market, int index, String description, String reason,
+                        Map<String, Integer> albumNumbers) {
+            int albumNumber = albumNumbers.compute(gallery.slug(), (slug, previous) ->
+                    previous == null ? (SeedProductPhotos.usedByMvp(gallery) ? 2 : 1) : previous + 1);
+            var album = gallery.variant(albumNumber);
             var request = new ProductRequest(title, brand, category, size, color, index % 3 == 0 ? "Như mới" : "Tốt",
                     BigDecimal.valueOf((price + index % 5 * 5) * 1_000L), BigDecimal.valueOf(originalPrice * 1_000L),
                     BigDecimal.valueOf(20_000 + index % 4 * 5_000L), description, reason, market.label(),
                     market.latitude() + index * 0.0002, market.longitude() - index * 0.0002,
-                    List.of("https://images.unsplash.com/photo-" + photo + "?w=900"),
+                    album.images(),
                     Set.of(DeliveryType.SHIP, DeliveryType.MEETUP));
             return new Listing(request, this.description,
-                    index % 2 == 0 ? "Dọn tủ, ít sử dụng" : "Form rộng hơn mong đợi");
+                    index % 2 == 0 ? "Dọn tủ, ít sử dụng" : "Form rộng hơn mong đợi", album);
         }
     }
 }
