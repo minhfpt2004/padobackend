@@ -10,6 +10,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -20,10 +25,14 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(properties = "app.payment.webhook-secret=test-payment-webhook-secret-at-least-32-bytes")
+@SpringBootTest(properties = {
+        "app.payment.webhook-secret=test-payment-webhook-secret-at-least-32-bytes",
+        "app.payment.sepay.webhook-secret=test-sepay-webhook-secret-at-least-32-bytes"
+})
 @AutoConfigureMockMvc
 class MembershipPaymentWebhookIntegrationTests {
     private static final String WEBHOOK_SECRET = "test-payment-webhook-secret-at-least-32-bytes";
+    private static final String SEPAY_WEBHOOK_SECRET = "test-sepay-webhook-secret-at-least-32-bytes";
     private static final Pattern TOKEN = Pattern.compile("\\\"accessToken\\\":\\\"([^\\\"]+)\\\"");
     private static final Pattern ID = Pattern.compile("\\\"id\\\":(\\d+)");
     private static final Pattern PAYMENT_CODE = Pattern.compile("\\\"paymentCode\\\":\\\"([^\\\"]+)\\\"");
@@ -82,6 +91,50 @@ class MembershipPaymentWebhookIntegrationTests {
                 .andExpect(jsonPath("$.membership.expiresAt").isNotEmpty());
     }
 
+    @Test
+    void verifiedSePayWebhookExtractsPaymentCodeAndCreditsBoostExactlyOnce() throws Exception {
+        String suffix = UUID.randomUUID().toString().substring(0, 8);
+        String email = "sepay-payment-" + suffix + "@pado.test";
+        String password = "StrongPassword123!";
+        AuthTestHelper.registerAndVerify(mvc, email, password);
+        String token = login(email, password);
+        PaymentRef payment = createPayment(token, "BOOST");
+        String body = "{\"id\":92704,\"gateway\":\"Vietcombank\","
+                + "\"transactionDate\":\"2026-12-02 12:30:00\","
+                + "\"accountNumber\":\"1025835104\",\"code\":null,"
+                + "\"content\":\"FT26336 " + payment.code() + " chuyen tien\","
+                + "\"transferType\":\"in\",\"description\":\"\","
+                + "\"transferAmount\":9000,\"accumulated\":100000,"
+                + "\"referenceCode\":\"FT26336\"}";
+
+        mvc.perform(post("/api/payment-webhooks/sepay")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isForbidden());
+
+        String timestamp = String.valueOf(Instant.now().getEpochSecond());
+        String signature = sePaySignature(timestamp, body);
+        for (int attempt = 0; attempt < 2; attempt++) {
+            mvc.perform(post("/api/payment-webhooks/sepay")
+                            .header("X-SePay-Timestamp", timestamp)
+                            .header("X-SePay-Signature", signature)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(body))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.success").value(true));
+        }
+
+        mvc.perform(get("/api/membership/payments/{id}", payment.id())
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PAID"));
+        mvc.perform(get("/api/membership/me").header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.boostBalance").value(1));
+        assertThat(boostLedger.countBySourceTypeAndSourceReference(
+                BoostSourceType.MEMBERSHIP_PAYMENT, String.valueOf(payment.id()))).isEqualTo(1);
+    }
+
     private PaymentRef createPayment(String token, String planCode) throws Exception {
         MvcResult result = mvc.perform(post("/api/membership/payments")
                         .header("Authorization", bearer(token))
@@ -116,6 +169,13 @@ class MembershipPaymentWebhookIntegrationTests {
         Matcher matcher = TOKEN.matcher(result.getResponse().getContentAsString());
         if (!matcher.find()) throw new AssertionError("Access token not found");
         return matcher.group(1);
+    }
+
+    private String sePaySignature(String timestamp, String body) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(SEPAY_WEBHOOK_SECRET.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        byte[] hash = mac.doFinal((timestamp + "." + body).getBytes(StandardCharsets.UTF_8));
+        return "sha256=" + HexFormat.of().formatHex(hash);
     }
 
     private static String bearer(String token) {

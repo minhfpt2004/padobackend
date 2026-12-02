@@ -43,6 +43,7 @@ Hibernate đang dùng `ddl-auto=update`, vì vậy lần khởi động đầu s
 | `SEED_DATA_PASSWORD`         | Mật khẩu chung cho tài khoản seed, tối thiểu 12 ký tự |
 | `VIETQR_ACCOUNT_NUMBER`      | Số tài khoản nhận chuyển khoản                        |
 | `VIETQR_ACCOUNT_NAME`        | Tên chủ tài khoản không dấu                           |
+| `SEPAY_WEBHOOK_SECRET`       | Secret HMAC-SHA256 trùng với cấu hình webhook SePay   |
 | `CLOUDINARY_CLOUD_NAME`      | Cloud name Cloudinary                                 |
 | `CLOUDINARY_API_KEY`         | API key Cloudinary                                    |
 | `CLOUDINARY_API_SECRET`      | API Secret Cloudinary, không phải API key             |

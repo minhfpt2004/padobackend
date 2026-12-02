@@ -68,7 +68,8 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/users/*/reviews").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/locations/search", "/api/locations/reverse").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/membership/plans").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/payment-webhooks/bank-transfer").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/payment-webhooks/bank-transfer",
+                                "/api/payment-webhooks/sepay").permitAll()
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(jwtFilter, UsernamePasswordAuthenticationFilter.class);

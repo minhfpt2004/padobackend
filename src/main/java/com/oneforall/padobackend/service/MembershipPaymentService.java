@@ -4,6 +4,7 @@ import com.oneforall.padobackend.dto.CreateMembershipPaymentRequest;
 import com.oneforall.padobackend.dto.MembershipPaymentResponse;
 import com.oneforall.padobackend.dto.MockPaymentConfirmationResponse;
 import com.oneforall.padobackend.dto.PaymentWebhookRequest;
+import com.oneforall.padobackend.dto.SePayWebhookRequest;
 import com.oneforall.padobackend.dto.UserMembershipResponse;
 import com.oneforall.padobackend.entity.AuditEventType;
 import com.oneforall.padobackend.entity.AuditTargetType;
@@ -45,9 +46,12 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 @Service
 public class MembershipPaymentService {
+    private static final Pattern SEPAY_PAYMENT_CODE = Pattern.compile(
+            "(?i)(?<![A-Z0-9])PADO[A-Z0-9]{16}(?![A-Z0-9])");
     private final MembershipPlanRepository plans;
     private final MembershipPaymentRepository payments;
     private final UserRepository users;
@@ -205,21 +209,62 @@ public class MembershipPaymentService {
     @Transactional(noRollbackFor = {TransactionExpiredException.class, PaymentMismatchException.class})
     public MockPaymentConfirmationResponse confirmByProvider(PaymentWebhookRequest request, String suppliedSecret) {
         requireValidWebhookSecret(suppliedSecret);
-        String paymentCode = request.transferContent().replaceAll("[^A-Za-z0-9]", "")
+        return confirmVerifiedProvider(request.transferContent(), request.amount(),
+                request.providerTransactionId().trim());
+    }
+
+    @Transactional(noRollbackFor = {TransactionExpiredException.class, PaymentMismatchException.class})
+    public void confirmBySePay(SePayWebhookRequest request) {
+        requireValidSePayPayload(request);
+        if (!"in".equalsIgnoreCase(request.transferType())) return;
+
+        String paymentCode = extractSePayPaymentCode(request);
+        if (paymentCode == null) return;
+        confirmVerifiedProvider(paymentCode, request.transferAmount(), "SEPAY-" + request.id());
+    }
+
+    private MockPaymentConfirmationResponse confirmVerifiedProvider(String transferContent,
+                                                                    java.math.BigDecimal amount,
+                                                                    String providerTransactionId) {
+        String paymentCode = transferContent.replaceAll("[^A-Za-z0-9]", "")
                 .toUpperCase(Locale.ROOT);
         MembershipPayment snapshot = payments.findByPaymentCodeIgnoreCase(paymentCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
         LockedPayment locked = lockPayment(snapshot.getId(), null);
-        if (locked.payment().getAmount().compareTo(request.amount()) != 0) {
+        if (locked.payment().getAmount().compareTo(amount) != 0) {
             Instant now = ledger.now();
-            String reason = "Provider amount mismatch: " + request.providerTransactionId().trim();
+            String reason = "Provider amount mismatch: " + providerTransactionId;
             ledger.rejectProviderPayment(locked.transaction(), reason, now);
             locked.payment().setStatus(PaymentStatus.FAILED);
             auditPayment(AuditEventType.MEMBERSHIP_PAYMENT_REJECTED, null, locked.payment(), now);
             throw new PaymentMismatchException("Transferred amount does not match the payment amount");
         }
-        String reason = "Provider webhook: " + request.providerTransactionId().trim();
+        String reason = "Provider webhook: " + providerTransactionId;
         return confirm(locked, null, TransactionActorRole.PROVIDER, reason, true);
+    }
+
+    private void requireValidSePayPayload(SePayWebhookRequest request) {
+        if (request == null || request.id() == null || request.id() <= 0 || request.transferType() == null
+                || request.transferAmount() == null || request.transferAmount().signum() <= 0
+                || request.accountNumber() == null || request.accountNumber().isBlank()) {
+            throw new BadRequestException("Invalid SePay webhook payload");
+        }
+        String expectedAccount = vietQrAccountNumber.replaceAll("[^A-Za-z0-9]", "");
+        String actualAccount = request.accountNumber().replaceAll("[^A-Za-z0-9]", "");
+        if (expectedAccount.isBlank() || !expectedAccount.equalsIgnoreCase(actualAccount)) {
+            throw new BadRequestException("SePay transaction belongs to an unexpected bank account");
+        }
+    }
+
+    private String extractSePayPaymentCode(SePayWebhookRequest request) {
+        for (String candidate : List.of(
+                Objects.requireNonNullElse(request.code(), ""),
+                Objects.requireNonNullElse(request.content(), ""),
+                Objects.requireNonNullElse(request.description(), ""))) {
+            var matcher = SEPAY_PAYMENT_CODE.matcher(candidate);
+            if (matcher.find()) return matcher.group().toUpperCase(Locale.ROOT);
+        }
+        return null;
     }
 
     private void requireValidWebhookSecret(String suppliedSecret) {

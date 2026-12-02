@@ -56,6 +56,10 @@ services:
         value: "false"
       - key: PAYMENT_WEBHOOK_SECRET
         generateValue: true
+      - key: SEPAY_WEBHOOK_SECRET
+        sync: false
+      - key: SEPAY_WEBHOOK_MAX_CLOCK_SKEW_SECONDS
+        value: "300"
       - key: VIETQR_BANK_ID
         value: "970436"
       - key: VIETQR_BANK_NAME
