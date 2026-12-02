@@ -41,6 +41,7 @@ import static java.util.stream.Collectors.toMap;
 @Service
 public class MembershipAccountSeedService {
     static final String ACCOUNTS_MARKER = "SEED:" + MembershipSeedFixture.BATCH_ID + ":ACCOUNTS";
+    static final String PROFILE_REFRESH_MARKER = ACCOUNTS_MARKER + ":PROFILE-V2";
     private static final String FREE = "FREE";
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
 
@@ -86,28 +87,40 @@ public class MembershipAccountSeedService {
         List<Scenario> scenarios = MembershipSeedFixture.scenarios();
         MembershipPlan free = lockAndValidateCatalog();
         List<User> existing = users.findByCanonicalEmails(scenarios.stream().map(Scenario::email).toList());
+        List<User> current = users.findByCanonicalEmails(scenarios.stream().map(Scenario::currentEmail).toList());
         List<User> legacy = users.findByEmailEndingWithIgnoreCaseOrderById("@" + MembershipSeedFixture.LEGACY_EMAIL_DOMAIN);
         List<User> previous = users.findByEmailEndingWithIgnoreCaseOrderById("@" + MembershipSeedFixture.PREVIOUS_EMAIL_DOMAIN);
         boolean settled = migrations.existsById(MembershipTransactionSeedService.PAYMENTS_MARKER);
         if (migrations.existsById(ACCOUNTS_MARKER)) {
-            if (legacy.isEmpty() && previous.isEmpty()) {
-                validateExistingAccounts(scenarios, existing, password, settled, Scenario::email);
+            if (existing.size() == scenarios.size()) {
+                validateExistingAccounts(scenarios, existing, password, settled,
+                        Scenario::email, Scenario::displayName, true);
             } else {
-                if (!isLocalDatabase(jdbcUrl) || !existing.isEmpty() || (!legacy.isEmpty() && !previous.isEmpty())) {
+                var sources = List.of(
+                                new SourceBatch(current, Scenario::currentEmail),
+                                new SourceBatch(previous, Scenario::previousEmail),
+                                new SourceBatch(legacy, Scenario::legacyEmail))
+                        .stream().filter(source -> source.users().size() == scenarios.size()).toList();
+                if (!isLocalDatabase(jdbcUrl) || sources.size() != 1) {
                     throw new IllegalStateException("Seed email refresh requires a local database, one source batch and unused email addresses");
                 }
-                var source = legacy.isEmpty() ? previous : legacy;
-                Function<Scenario, String> sourceEmail = legacy.isEmpty() ? Scenario::previousEmail : Scenario::legacyEmail;
-                validateExistingAccounts(scenarios, source, password, settled, sourceEmail);
-                refreshLegacyEmails(scenarios, source, settled, sourceEmail);
+                var source = sources.getFirst();
+                var sourceIds = source.users().stream().map(User::getId).collect(java.util.stream.Collectors.toSet());
+                if (existing.stream().map(User::getId).anyMatch(id -> !sourceIds.contains(id))) {
+                    throw new IllegalStateException("Seed email refresh target is occupied by another account");
+                }
+                validateExistingAccounts(scenarios, source.users(), password, settled,
+                        source.email(), Scenario::sourceDisplayName, false);
+                refreshSeedProfiles(scenarios, source.users(), settled, source.email());
             }
             return new Result(0, scenarios.size(), scenarios.size(), MembershipSeedFixture.EXPECTED_REVENUE_VND);
         }
         if (settled) {
             throw new IllegalStateException("Membership seed payments exist without the account batch marker");
         }
-        if (!existing.isEmpty() || !legacy.isEmpty() || !previous.isEmpty()) {
+        if (!existing.isEmpty() || !current.isEmpty() || !legacy.isEmpty() || !previous.isEmpty()) {
             String email = !existing.isEmpty() ? existing.getFirst().getEmail()
+                    : !current.isEmpty() ? current.getFirst().getEmail()
                     : !legacy.isEmpty() ? legacy.getFirst().getEmail() : previous.getFirst().getEmail();
             throw new IllegalStateException("Membership seed email already belongs to an account without the batch marker: " + email);
         }
@@ -116,6 +129,8 @@ public class MembershipAccountSeedService {
             User user = new User();
             user.setEmail(scenario.email());
             user.setDisplayName(scenario.displayName());
+            user.setCustomerCode(scenario.customerCode());
+            user.setUsername(scenario.username());
             user.setLocationLabel(scenario.locationLabel());
             user.setPasswordHash(passwords.encode(password));
             user.setMembershipPlan(free);
@@ -131,27 +146,42 @@ public class MembershipAccountSeedService {
         return isLocalDatabase(jdbcUrl);
     }
 
-    private void refreshLegacyEmails(List<Scenario> scenarios, List<User> legacy, boolean settled,
+    private void refreshSeedProfiles(List<Scenario> scenarios, List<User> sourceUsers, boolean settled,
                                      Function<Scenario, String> sourceEmail) {
-        var byEmail = legacy.stream().collect(toMap(User::getEmail, identity()));
-        var byCode = payments.findByUserIdIn(legacy.stream().map(User::getId).toList()).stream()
-                .collect(toMap(MembershipPayment::getPaymentCode, identity()));
-        if (byCode.size() != (settled ? scenarios.size() : 0)) {
+        var byEmail = sourceUsers.stream().collect(toMap(User::getEmail, identity()));
+        var byUserId = payments.findByUserIdIn(sourceUsers.stream().map(User::getId).toList()).stream()
+                .collect(toMap(MembershipPayment::getUserId, identity()));
+        if (byUserId.size() != (settled ? scenarios.size() : 0)) {
             throw new IllegalStateException("Legacy membership payments do not match the seed batch");
         }
+        var orderedUsers = new ArrayList<User>();
+        for (Scenario scenario : scenarios) {
+            User user = byEmail.get(sourceEmail.apply(scenario));
+            if (user == null) throw new IllegalStateException("Seed profile source account is missing");
+            orderedUsers.add(user);
+        }
+        for (User user : orderedUsers) {
+            user.setEmail("seed-refresh-" + user.getId() + "@" + MembershipSeedFixture.BATCH_ID + ".invalid");
+        }
+        users.flush();
+
         for (int index = 0; index < scenarios.size(); index++) {
             var scenario = scenarios.get(index);
             String oldEmail = sourceEmail.apply(scenario);
-            var user = byEmail.get(oldEmail);
+            var user = orderedUsers.get(index);
             if (settled) {
-                var payment = byCode.get(MembershipTransactionSeedService.paymentCode(index));
+                var payment = byUserId.get(user.getId());
                 if (payment == null || !payment.isSeedSimulation() || !user.getId().equals(payment.getUserId())
+                        || !MembershipTransactionSeedService.paymentCode(index).equals(payment.getPaymentCode())
                         || !oldEmail.equals(payment.getUserEmail())) {
                     throw new IllegalStateException("Legacy membership payment does not match seed account " + user.getId());
                 }
                 payment.setUserEmail(scenario.email());
             }
             user.setEmail(scenario.email());
+            user.setDisplayName(scenario.displayName());
+            user.setCustomerCode(scenario.customerCode());
+            user.setUsername(scenario.username());
         }
         // The payment runner looks up payers by their refreshed addresses in the same transaction.
         users.flush();
@@ -195,12 +225,16 @@ public class MembershipAccountSeedService {
     }
 
     private void validateExistingAccounts(List<Scenario> scenarios, List<User> existing, String password,
-                                          boolean settled, Function<Scenario, String> sourceEmail) {
+                                          boolean settled, Function<Scenario, String> sourceEmail,
+                                          Function<Scenario, String> expectedDisplayName,
+                                          boolean requireTargetProfile) {
         Map<String, User> byEmail = existing.stream().collect(toMap(User::getEmail, identity()));
         for (Scenario scenario : scenarios) {
             String email = sourceEmail.apply(scenario);
             User user = byEmail.remove(email);
-            if (user == null || !Objects.equals(user.getDisplayName(), scenario.displayName())
+            if (user == null || !Objects.equals(user.getDisplayName(), expectedDisplayName.apply(scenario))
+                    || (requireTargetProfile && (!Objects.equals(user.getCustomerCode(), scenario.customerCode())
+                        || !Objects.equals(user.getUsername(), scenario.username())))
                     || !Objects.equals(user.getLocationLabel(), scenario.locationLabel())
                     || !Objects.equals(user.getCreatedAt(), scenario.registeredAt())
                     || user.getRole() != Role.USER || user.getModerationStatus() != UserModerationStatus.ACTIVE
@@ -228,4 +262,6 @@ public class MembershipAccountSeedService {
     }
 
     public record Result(int createdUsers, int existingUsers, int plannedPayments, int plannedRevenueVnd) {}
+
+    private record SourceBatch(List<User> users, Function<Scenario, String> email) {}
 }

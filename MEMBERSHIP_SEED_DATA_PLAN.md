@@ -21,7 +21,7 @@ Phạm vi mặc định là 80 người dùng giả lập khác nhau, mỗi ngư
 1. `POST /api/auth/register` tạo `pending_registrations` và OTP.
 2. `POST /api/auth/register/verify` tạo `users` với role `USER` và gói `FREE`.
 3. Backend lưu `display_name` từ đăng ký chờ sang tài khoản khi OTP hợp lệ.
-4. Frontend ưu tiên `displayName` cho tên hiển thị, dùng phần trước dấu `@` của email nếu thiếu tên và tiếp tục dùng phần đó làm username.
+4. Frontend ưu tiên `displayName` cho tên hiển thị và `username` cho tên tài khoản; dữ liệu cũ thiếu `username` tiếp tục dùng phần trước dấu `@` của email.
 
 ### 2.2. Luồng mua gói
 
@@ -87,8 +87,8 @@ Trạng thái cuối:
 ## 4. Nguyên tắc dữ liệu giả lập
 
 - Chỉ dùng danh tính hư cấu; không sao chép dữ liệu cá nhân thật.
-- Tạo 80 tên Việt Nam tự nhiên, không dùng mẫu `User 01`, `Test 01`.
-- Email dùng bí danh ngắn phù hợp với từng tên, như `mailinh.ng@gmail.com`, `giahan.tran@gmail.com` và `phamtoan95@gmail.com`. Các địa chỉ này dùng làm tên đăng nhập trên môi trường local.
+- Dùng đúng 80 mã khách hàng, họ tên, tên tài khoản và email trong danh sách khách hàng đã được duyệt.
+- Email trong danh sách dùng làm tên đăng nhập trên môi trường local; tên tài khoản được lưu riêng để hiển thị đúng dữ liệu nguồn.
 - Mỗi người có tên, email và địa điểm nhất quán; phân bổ hợp lý giữa TP.HCM, Hà Nội, Đà Nẵng, Cần Thơ và Hải Phòng.
 - Giao dịch phát sinh trong kỳ báo cáo cố định. Tài khoản được đăng ký trước khi tạo thanh toán từ 1 đến 21 ngày và `paid_at` sau `created_at` từ 2 đến 25 phút.
 - Dùng seed ngẫu nhiên cố định để kết quả tái lập được giữa các máy.
@@ -155,9 +155,11 @@ Việc thực hiện:
 - fixture dễ review bằng mắt và có thể tái sử dụng trong integration test;
 - unit test cho toàn bộ invariant của fixture.
 
-`MembershipSeedFixture.scenarios()` cung cấp batch `membership-2026-11-v1` với 80 tên hư cấu, email theo tên, địa điểm cấp thành phố và thời điểm tái lập được. Kỳ báo cáo bắt đầu từ 0 giờ ngày 01/11/2026 và kết thúc ngay trước 0 giờ ngày 01/12/2026 theo giờ Việt Nam. Các gói PLUS và PRO còn hiệu lực tại mốc kết thúc kỳ nếu tính hạn 30 ngày từ thời điểm thanh toán.
+`MembershipSeedFixture.scenarios()` cung cấp batch `membership-2026-11-v1` với đúng 80 mã khách hàng, họ tên, tên tài khoản và email trong danh sách đã duyệt, cùng địa điểm cấp thành phố và thời điểm tái lập được. Kỳ báo cáo bắt đầu từ 0 giờ ngày 01/11/2026 và kết thúc ngay trước 0 giờ ngày 01/12/2026 theo giờ Việt Nam. Các gói PLUS và PRO còn hiệu lực tại mốc kết thúc kỳ nếu tính hạn 30 ngày từ thời điểm thanh toán.
 
-Fixture kiểm tra số lượng, tổng tiền, trùng tên và email, cùng thứ tự và khoảng cách giữa các mốc thời gian trước khi trả dữ liệu cho runner. Giá và quota trong fixture là chỉ tiêu để đối chiếu với catalog khi tích hợp runner ở Phase 3.
+Mã khách hàng và tên tài khoản được lưu riêng trong `users.customer_code` và `users.username`. Hai cột này để trống đối với tài khoản thường chưa có dữ liệu tương ứng, nhưng phải duy nhất khi có giá trị. Cột số điện thoại không được nhập vì toàn bộ danh sách nguồn đang để trống.
+
+Fixture kiểm tra số lượng, tổng tiền, tính duy nhất của mã khách hàng, tên tài khoản và email, cùng thứ tự và khoảng cách giữa các mốc thời gian trước khi trả dữ liệu cho runner. Họ tên có thể trùng nếu danh sách nguồn có nhiều khách hàng cùng tên. Giá và quota trong fixture là chỉ tiêu để đối chiếu với catalog khi tích hợp runner ở Phase 3.
 
 ### Phase 3 - Xây seed runner an toàn và idempotent
 

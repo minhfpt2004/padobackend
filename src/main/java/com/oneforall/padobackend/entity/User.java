@@ -24,7 +24,9 @@ import java.time.Instant;
 
 @Entity
 @Table(name = "users", uniqueConstraints = {
-        @UniqueConstraint(name = "uk_users_email", columnNames = "email")
+        @UniqueConstraint(name = "uk_users_email", columnNames = "email"),
+        @UniqueConstraint(name = "uk_users_customer_code", columnNames = "customer_code"),
+        @UniqueConstraint(name = "uk_users_username", columnNames = "username")
 })
 @Getter
 @Setter
@@ -39,6 +41,12 @@ public class User {
 
     @Column(name = "display_name", length = 100)
     private String displayName;
+
+    @Column(name = "customer_code", length = 20)
+    private String customerCode;
+
+    @Column(length = 100)
+    private String username;
 
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;

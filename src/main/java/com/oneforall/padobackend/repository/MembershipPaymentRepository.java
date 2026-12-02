@@ -17,6 +17,7 @@ public interface MembershipPaymentRepository extends JpaRepository<MembershipPay
     List<MembershipPayment> findByUserIdOrderByCreatedAtDesc(Long userId);
     List<MembershipPayment> findAllByOrderByCreatedAtDesc();
     List<MembershipPayment> findByUserIdIn(Collection<Long> userIds);
+    Optional<MembershipPayment> findByPaymentCodeIgnoreCase(String paymentCode);
 
     @Modifying
     @Query("""

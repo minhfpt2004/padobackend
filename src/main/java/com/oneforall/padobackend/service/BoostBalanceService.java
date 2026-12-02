@@ -51,7 +51,6 @@ public class BoostBalanceService {
     public MembershipCreditResult creditMembershipAt(Long beneficiaryUserId, User actor,
                                                      int amount, Long paymentId, Instant occurredAt) {
         Objects.requireNonNull(beneficiaryUserId, "Boost beneficiary is required");
-        Objects.requireNonNull(actor, "Boost credit actor is required");
         Objects.requireNonNull(paymentId, "Membership payment is required");
         if (amount < 0) throw new IllegalArgumentException("Membership Boost credit must not be negative");
 
@@ -99,8 +98,13 @@ public class BoostBalanceService {
         metadata.put("creditedAmount", amount);
         metadata.put("balanceBefore", balanceBefore);
         metadata.put("balanceAfter", balanceAfter);
-        auditService.recordSuccessAt(AuditEventType.BOOST_CREDITED, actor,
-                AuditTargetType.BOOST_LEDGER, entry.getId(), metadata, occurredAt);
+        if (actor == null) {
+            auditService.recordSystemSuccessAt(AuditEventType.BOOST_CREDITED,
+                    AuditTargetType.BOOST_LEDGER, entry.getId(), metadata, occurredAt);
+        } else {
+            auditService.recordSuccessAt(AuditEventType.BOOST_CREDITED, actor,
+                    AuditTargetType.BOOST_LEDGER, entry.getId(), metadata, occurredAt);
+        }
         return new MembershipCreditResult(beneficiary, entry, false);
     }
 

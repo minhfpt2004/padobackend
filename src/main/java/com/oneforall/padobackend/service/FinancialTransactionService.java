@@ -278,6 +278,16 @@ public class FinancialTransactionService {
                 AuditEventType.FINANCIAL_TRANSACTION_FAILED, admin, TransactionActorRole.ADMIN, now, Map.of());
     }
 
+    public void rejectProviderPayment(FinancialTransaction transaction, String reason, Instant now) {
+        requireReference(transaction, TransactionReferenceType.MEMBERSHIP_PAYMENT);
+        require(transaction, TransactionStatus.PENDING, now);
+        end(transaction, TransactionStatus.FAILED, TransactionReasonCode.PAYMENT_MISMATCH, reason, now);
+        transaction.setFailedAt(now);
+        append(transaction, TransactionStatus.PENDING, TransactionEventType.TRANSACTION_FAILED,
+                AuditEventType.FINANCIAL_TRANSACTION_FAILED, null, TransactionActorRole.PROVIDER,
+                now, Map.of("providerVerified", true));
+    }
+
     private static void pending(FinancialTransaction transaction, TransactionPendingStage stage, Instant deadline) {
         transaction.setStatus(TransactionStatus.PENDING);
         transaction.setPendingStage(stage);

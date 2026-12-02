@@ -66,7 +66,14 @@ class MarketplaceSeedIntegrationTests {
         assertThat(products.count()).isEqualTo(42);
         assertThat(products.findAll()).extracting(product -> product.getImages().getFirst()).doesNotHaveDuplicates();
         assertThat(products.findAll()).extracting(product -> product.getDescription()).doesNotHaveDuplicates();
+        assertThat(products.findAll()).allSatisfy(product -> {
+            assertThat(product.getSellerLocation()).endsWith("TP. Hồ Chí Minh");
+            assertThat(product.getLatitude()).isBetween(10.70, 10.90);
+            assertThat(product.getLongitude()).isBetween(106.60, 106.85);
+        });
         var activities = MarketplaceSeedFixture.activities();
+        assertThat(activities).allSatisfy(activity ->
+                assertThat(activity.market().city()).isEqualTo("TP. Hồ Chí Minh"));
         var scopes = activities.stream().map(activity -> MarketplaceSeedService.orderScope(activity.number(),
                 users.findByEmailIgnoreCase(activity.buyer().email()).orElseThrow().getId())).toList();
         assertThat(ledger.findByIdempotencyKeyIn(scopes).stream().collect(groupingBy(
@@ -208,5 +215,37 @@ class MarketplaceSeedIntegrationTests {
         assertThat(saved.getCompletedAt()).isEqualTo(transaction.getCompletedAt());
         assertThat(orders.count()).isEqualTo(25);
         assertThat(boosts.count()).isEqualTo(105);
+    }
+
+    @Test
+    @Transactional
+    void movesExistingSeedListingsToHoChiMinhCityWithoutChangingBusinessHistory() {
+        var productIds = products.findAll().stream().map(product -> product.getId()).toList();
+        long transactionCount = ledger.count();
+        long orderCount = orders.count();
+        long boostCount = boosts.count();
+        migrations.deleteById(MarketplaceSeedService.LOCATION_MARKER);
+        migrations.flush();
+        jdbc.update("""
+                update products set seller_location = 'Hoàn Kiếm, Hà Nội', latitude = 21.0287, longitude = 105.8523
+                """);
+        entityManager.clear();
+
+        assertThat(seed.refreshExistingLocations()).isEqualTo(42);
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(products.findAll()).extracting(product -> product.getId())
+                .containsExactlyInAnyOrderElementsOf(productIds);
+        assertThat(products.findAll()).allSatisfy(product -> {
+            assertThat(product.getSellerLocation()).endsWith("TP. Hồ Chí Minh");
+            assertThat(product.getLatitude()).isBetween(10.70, 10.90);
+            assertThat(product.getLongitude()).isBetween(106.60, 106.85);
+        });
+        assertThat(migrations.existsById(MarketplaceSeedService.LOCATION_MARKER)).isTrue();
+        assertThat(ledger.count()).isEqualTo(transactionCount);
+        assertThat(orders.count()).isEqualTo(orderCount);
+        assertThat(boosts.count()).isEqualTo(boostCount);
+        assertThat(seed.refreshExistingLocations()).isZero();
     }
 }

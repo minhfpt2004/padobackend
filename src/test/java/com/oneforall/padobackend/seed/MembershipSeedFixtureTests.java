@@ -33,19 +33,27 @@ class MembershipSeedFixtureTests {
     }
 
     @Test
-    void usesDistinctVietnameseNamesAndAReservedEmailDomain() {
+    void usesTheCustomerCodesNamesUsernamesAndEmailsFromTheApprovedList() {
         List<Scenario> scenarios = MembershipSeedFixture.scenarios();
 
-        assertThat(scenarios).extracting(Scenario::displayName).doesNotHaveDuplicates()
-                .allSatisfy(name -> assertThat(name).matches("[\\p{L}]+( [\\p{L}]+){2,}").containsPattern("[^\\p{ASCII}]"));
+        assertThat(scenarios).extracting(Scenario::displayName)
+                .allSatisfy(name -> assertThat(name).matches("[\\p{L}]+( [\\p{L}]+){2,}"));
+        assertThat(scenarios).extracting(Scenario::customerCode).doesNotHaveDuplicates();
+        assertThat(scenarios).extracting(Scenario::username).doesNotHaveDuplicates();
         assertThat(scenarios).extracting(Scenario::email).doesNotHaveDuplicates()
                 .allSatisfy(email -> assertThat(email).endsWith("@gmail.com"));
-        assertThat(scenarios).anySatisfy(row -> {
-            assertThat(row.displayName()).isEqualTo("Đặng Khánh Vy");
-            assertThat(row.email()).isEqualTo("khanhvy.d@gmail.com");
-            assertThat(row.previousEmail()).isEqualTo("khanhvy.d@hopthu.example");
-            assertThat(row.legacyEmail()).isEqualTo("dang.khanh.vy@membership-2026-11-v1.seed.pado.test");
-        });
+        assertThat(scenarios.getFirst().customerCode()).isEqualTo("KH001");
+        assertThat(scenarios.getFirst().displayName()).isEqualTo("Phạm Ngọc Anh");
+        assertThat(scenarios.getFirst().username()).isEqualTo("ngocanhne");
+        assertThat(scenarios.getFirst().email()).isEqualTo("bechanh.27@gmail.com");
+        assertThat(scenarios.getFirst().currentEmail()).isEqualTo("mailinh.ng@gmail.com");
+        assertThat(scenarios.getFirst().previousEmail()).isEqualTo("mailinh.ng@hopthu.example");
+        assertThat(scenarios.getFirst().legacyEmail())
+                .isEqualTo("nguyen.mai.linh@membership-2026-11-v1.seed.pado.test");
+        assertThat(scenarios.get(62).username()).isEqualTo("cong long_05");
+        assertThat(scenarios.getLast().customerCode()).isEqualTo("KH080");
+        assertThat(scenarios.getLast().username()).isEqualTo("@nhattan.v");
+        assertThat(scenarios.getLast().email()).isEqualTo("nhattan.v@gmail.com");
         assertThat(scenarios.stream().collect(groupingBy(Scenario::locationLabel, counting())))
                 .containsExactlyInAnyOrderEntriesOf(Map.of(
                         "TP. Hồ Chí Minh", 33L, "Hà Nội", 19L, "Đà Nẵng", 11L, "Cần Thơ", 9L, "Hải Phòng", 8L));

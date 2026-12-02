@@ -3,6 +3,7 @@ package com.oneforall.padobackend.service;
 import com.oneforall.padobackend.dto.CreateMembershipPaymentRequest;
 import com.oneforall.padobackend.dto.MembershipPaymentResponse;
 import com.oneforall.padobackend.dto.MockPaymentConfirmationResponse;
+import com.oneforall.padobackend.dto.PaymentWebhookRequest;
 import com.oneforall.padobackend.dto.UserMembershipResponse;
 import com.oneforall.padobackend.entity.AuditEventType;
 import com.oneforall.padobackend.entity.AuditTargetType;
@@ -24,6 +25,7 @@ import com.oneforall.padobackend.exception.BadRequestException;
 import com.oneforall.padobackend.exception.ConflictException;
 import com.oneforall.padobackend.exception.ResourceNotFoundException;
 import com.oneforall.padobackend.exception.ForbiddenException;
+import com.oneforall.padobackend.exception.PaymentMismatchException;
 import com.oneforall.padobackend.exception.TransactionExpiredException;
 import com.oneforall.padobackend.repository.MembershipPaymentRepository;
 import com.oneforall.padobackend.repository.MembershipPlanRepository;
@@ -37,6 +39,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -52,6 +55,7 @@ public class MembershipPaymentService {
     private final BoostBalanceService boostBalanceService;
     private final FinancialTransactionService ledger;
     private final boolean mockPaymentEnabled;
+    private final String paymentWebhookSecret;
     private final String vietQrBankId;
     private final String vietQrBankName;
     private final String vietQrAccountNumber;
@@ -62,6 +66,7 @@ public class MembershipPaymentService {
                                     UserRepository users, AuditService auditService,
                                     BoostBalanceService boostBalanceService, FinancialTransactionService ledger,
                                     @Value("${app.payment.mock-enabled:true}") boolean mockPaymentEnabled,
+                                    @Value("${app.payment.webhook-secret:}") String paymentWebhookSecret,
                                     @Value("${app.payment.vietqr.bank-id:}") String vietQrBankId,
                                     @Value("${app.payment.vietqr.bank-name:}") String vietQrBankName,
                                     @Value("${app.payment.vietqr.account-number:}") String vietQrAccountNumber,
@@ -74,6 +79,7 @@ public class MembershipPaymentService {
         this.boostBalanceService = boostBalanceService;
         this.ledger = ledger;
         this.mockPaymentEnabled = mockPaymentEnabled;
+        this.paymentWebhookSecret = paymentWebhookSecret.trim();
         this.vietQrBankId = vietQrBankId.trim();
         this.vietQrBankName = vietQrBankName.trim();
         this.vietQrAccountNumber = vietQrAccountNumber.trim();
@@ -194,6 +200,34 @@ public class MembershipPaymentService {
         User admin = requireAdmin(adminEmail);
         String normalized = requiredReason(reason);
         return confirm(lockPayment(paymentId, null), admin, TransactionActorRole.ADMIN, normalized, true);
+    }
+
+    @Transactional(noRollbackFor = {TransactionExpiredException.class, PaymentMismatchException.class})
+    public MockPaymentConfirmationResponse confirmByProvider(PaymentWebhookRequest request, String suppliedSecret) {
+        requireValidWebhookSecret(suppliedSecret);
+        String paymentCode = request.transferContent().replaceAll("[^A-Za-z0-9]", "")
+                .toUpperCase(Locale.ROOT);
+        MembershipPayment snapshot = payments.findByPaymentCodeIgnoreCase(paymentCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+        LockedPayment locked = lockPayment(snapshot.getId(), null);
+        if (locked.payment().getAmount().compareTo(request.amount()) != 0) {
+            Instant now = ledger.now();
+            String reason = "Provider amount mismatch: " + request.providerTransactionId().trim();
+            ledger.rejectProviderPayment(locked.transaction(), reason, now);
+            locked.payment().setStatus(PaymentStatus.FAILED);
+            auditPayment(AuditEventType.MEMBERSHIP_PAYMENT_REJECTED, null, locked.payment(), now);
+            throw new PaymentMismatchException("Transferred amount does not match the payment amount");
+        }
+        String reason = "Provider webhook: " + request.providerTransactionId().trim();
+        return confirm(locked, null, TransactionActorRole.PROVIDER, reason, true);
+    }
+
+    private void requireValidWebhookSecret(String suppliedSecret) {
+        if (paymentWebhookSecret.isEmpty() || suppliedSecret == null
+                || !MessageDigest.isEqual(paymentWebhookSecret.getBytes(StandardCharsets.UTF_8),
+                suppliedSecret.getBytes(StandardCharsets.UTF_8))) {
+            throw new ForbiddenException("Invalid payment webhook credentials");
+        }
     }
 
     private MockPaymentConfirmationResponse confirm(LockedPayment locked, User actor,
@@ -409,12 +443,18 @@ public class MembershipPaymentService {
     private void auditBenefits(User actor, User beneficiary, MembershipPlan plan,
                                MembershipPayment payment, Instant occurredAt) {
         if (plan.getBillingCycle() != BillingCycle.PER_USE) {
-            auditService.recordSuccessAt(AuditEventType.MEMBERSHIP_ACTIVATED, actor,
-                    AuditTargetType.USER, beneficiary.getId(), Map.of(
-                            "paymentId", payment.getId(),
-                            "planCode", plan.getCode(),
-                            "expiresAt", String.valueOf(beneficiary.getMembershipExpiresAt())
-                    ), occurredAt);
+            var metadata = Map.<String, Object>of(
+                    "paymentId", payment.getId(),
+                    "planCode", plan.getCode(),
+                    "expiresAt", String.valueOf(beneficiary.getMembershipExpiresAt())
+            );
+            if (actor == null) {
+                auditService.recordSystemSuccessAt(AuditEventType.MEMBERSHIP_ACTIVATED,
+                        AuditTargetType.USER, beneficiary.getId(), metadata, occurredAt);
+            } else {
+                auditService.recordSuccessAt(AuditEventType.MEMBERSHIP_ACTIVATED, actor,
+                        AuditTargetType.USER, beneficiary.getId(), metadata, occurredAt);
+            }
         }
     }
 

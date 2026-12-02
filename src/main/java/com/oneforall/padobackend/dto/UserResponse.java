@@ -7,13 +7,15 @@ import com.oneforall.padobackend.entity.UserModerationStatus;
 import java.time.Instant;
 import java.math.BigDecimal;
 
-public record UserResponse(Long id, String email, String displayName, Role role, UserModerationStatus moderationStatus,
+public record UserResponse(Long id, String email, String displayName, String customerCode, String username,
+                           Role role, UserModerationStatus moderationStatus,
                            String moderationReason, Instant createdAt,
                            String locationLabel, String membershipPlanCode, int boostBalance,
                            Instant membershipStartedAt, Instant membershipExpiresAt,
                            BigDecimal ratingAverage, long reviewCount) {
     public static UserResponse from(User user, BigDecimal ratingAverage, long reviewCount) {
-        return new UserResponse(user.getId(), user.getEmail(), user.getDisplayName(), user.getRole(),
+        return new UserResponse(user.getId(), user.getEmail(), user.getDisplayName(), user.getCustomerCode(),
+                user.getUsername(), user.getRole(),
                 user.getModerationStatus(),
                 user.getModerationReason(), user.getCreatedAt(),
                 user.getLocationLabel(),

@@ -144,15 +144,14 @@ public class BoostLedgerEntry {
                                                      int balanceBefore, int balanceAfter,
                                                      Long paymentId, Instant createdAt) {
         Objects.requireNonNull(beneficiary, "Boost beneficiary is required");
-        Objects.requireNonNull(actor, "Boost credit actor is required");
         Objects.requireNonNull(paymentId, "Membership payment is required");
-        if (beneficiary.getId() == null || actor.getId() == null) {
-            throw new IllegalArgumentException("Boost beneficiary and actor must be persisted");
+        if (beneficiary.getId() == null || actor != null && actor.getId() == null) {
+            throw new IllegalArgumentException("Boost beneficiary and actor must be persisted when present");
         }
         if (amount <= 0) throw new IllegalArgumentException("Membership Boost credit must be positive");
         String reference = String.valueOf(paymentId);
         return new BoostLedgerEntry(
-                beneficiary.getId(), actor.getId(), null, null,
+                beneficiary.getId(), actor == null ? null : actor.getId(), null, null,
                 BoostLedgerEntryType.CREDIT, BoostSourceType.MEMBERSHIP_PAYMENT,
                 amount, balanceBefore, balanceAfter,
                 "MEMBERSHIP_PAYMENT:" + reference, reference, null,

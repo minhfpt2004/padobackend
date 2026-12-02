@@ -54,6 +54,8 @@ services:
         sync: false
       - key: PAYMENT_MOCK_ENABLED
         value: "false"
+      - key: PAYMENT_WEBHOOK_SECRET
+        generateValue: true
       - key: VIETQR_BANK_ID
         value: "970436"
       - key: VIETQR_BANK_NAME

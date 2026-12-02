@@ -65,6 +65,8 @@ class MembershipAccountSeedIntegrationTests {
         var scenario = MembershipSeedFixture.scenarios().getFirst();
         var user = users.findByEmailIgnoreCase(scenario.email()).orElseThrow();
         assertThat(user.getDisplayName()).isEqualTo(scenario.displayName());
+        assertThat(user.getCustomerCode()).isEqualTo(scenario.customerCode());
+        assertThat(user.getUsername()).isEqualTo(scenario.username());
         assertThat(user.getLocationLabel()).isEqualTo(scenario.locationLabel());
         assertThat(user.getCreatedAt()).isEqualTo(scenario.registeredAt());
         assertThat(user.getRole()).isEqualTo(Role.USER);
@@ -99,9 +101,9 @@ class MembershipAccountSeedIntegrationTests {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {true, false})
+    @ValueSource(strings = {"current", "previous", "legacy"})
     @Transactional
-    void refreshesBothPreviousEmailFormatsAndPaymentContactsInPlace(boolean fromOriginalBatch) {
+    void refreshesPreviousSeedProfilesAndPaymentContactsInPlace(String sourceFormat) {
         transactionSeed.seed(PASSWORD);
         var scenario = MembershipSeedFixture.scenarios().getFirst();
         long userId = users.findByEmailIgnoreCase(scenario.email()).orElseThrow().getId();
@@ -110,10 +112,25 @@ class MembershipAccountSeedIntegrationTests {
                 MembershipTransactionSeedService.PAYMENT_KEY_PREFIX + scenario.legacyEmail()).orElseThrow().getId();
         users.flush();
         for (var account : MembershipSeedFixture.scenarios()) {
-            String oldEmail = fromOriginalBatch ? account.legacyEmail() : account.previousEmail();
-            jdbc.update("update users set email = ? where email = ?", oldEmail, account.email());
-            jdbc.update("update membership_payments set user_email = ? where user_email = ?",
-                    oldEmail, account.email());
+            jdbc.update("update users set email = ? where email = ?",
+                    "seed-test-" + account.customerCode() + "@pado.invalid", account.email());
+        }
+        for (var account : MembershipSeedFixture.scenarios()) {
+            String oldEmail = switch (sourceFormat) {
+                case "current" -> account.currentEmail();
+                case "previous" -> account.previousEmail();
+                case "legacy" -> account.legacyEmail();
+                default -> throw new IllegalArgumentException(sourceFormat);
+            };
+            jdbc.update("""
+                    update users set email = ?, display_name = ?, customer_code = null, username = null
+                    where email = ?
+                    """, oldEmail, account.sourceDisplayName(),
+                    "seed-test-" + account.customerCode() + "@pado.invalid");
+            jdbc.update("""
+                    update membership_payments set user_email = ?
+                    where user_id = (select id from users where email = ?)
+                    """, oldEmail, oldEmail);
         }
         // Match a new application startup against an old database.
         entityManager.clear();
@@ -122,6 +139,10 @@ class MembershipAccountSeedIntegrationTests {
         assertThat(users.findByEmailIgnoreCase(scenario.email()).orElseThrow().getId()).isEqualTo(userId);
         assertThat(users.findByEmailEndingWithIgnoreCase("@" + MembershipSeedFixture.LEGACY_EMAIL_DOMAIN)).isEmpty();
         assertThat(users.findByEmailEndingWithIgnoreCase("@" + MembershipSeedFixture.PREVIOUS_EMAIL_DOMAIN)).isEmpty();
+        assertThat(users.findByEmailIgnoreCase(scenario.email()).orElseThrow().getCustomerCode())
+                .isEqualTo(scenario.customerCode());
+        assertThat(users.findByEmailIgnoreCase(scenario.email()).orElseThrow().getUsername())
+                .isEqualTo(scenario.username());
         assertThat(payments.findById(paymentId).orElseThrow().getUserEmail()).isEqualTo(scenario.email());
         assertThat(transactions.findById(transactionId).orElseThrow().getReferenceId()).isEqualTo(paymentId);
         assertThat(transactionSeed.seed(PASSWORD).createdPayments()).isZero();

@@ -17,11 +17,16 @@ final class MarketplaceSeedFixture {
     static final String BOOST_KEY_PREFIX = "SEED:" + BATCH_ID + ":BOOST:";
 
     private static final List<Market> MARKETS = List.of(
-            new Market("TP. Hồ Chí Minh", "Quận 1", 10.7756, 106.7019, "Cổng công viên Tao Đàn", "Sảnh văn phòng đường Nguyễn Du"),
-            new Market("Hà Nội", "Hoàn Kiếm", 21.0287, 105.8523, "Lối vào phố sách 19/12", "Quầy lễ tân tòa nhà phố Lý Thường Kiệt"),
-            new Market("Đà Nẵng", "Hải Châu", 16.0645, 108.2218, "Cổng chính chợ Hàn", "Sảnh tòa nhà đường Trần Phú"),
-            new Market("Cần Thơ", "Ninh Kiều", 10.0339, 105.7881, "Lối vào bến Ninh Kiều", "Quầy bảo vệ tòa nhà đường Hai Bà Trưng"),
-            new Market("Hải Phòng", "Hồng Bàng", 20.8589, 106.6814, "Quảng trường Nhà hát thành phố", "Sảnh văn phòng đường Điện Biên Phủ"));
+            new Market("TP. Hồ Chí Minh", "TP. Hồ Chí Minh", "Quận 1", 10.7756, 106.7019,
+                    "Cổng công viên Tao Đàn", "Sảnh văn phòng đường Nguyễn Du"),
+            new Market("Hà Nội", "TP. Hồ Chí Minh", "Quận 3", 10.7869, 106.6852,
+                    "Cổng Hồ Con Rùa", "Sảnh văn phòng đường Võ Văn Tần"),
+            new Market("Đà Nẵng", "TP. Hồ Chí Minh", "Bình Thạnh", 10.8014, 106.7100,
+                    "Cổng khu du lịch Văn Thánh", "Quầy lễ tân tòa nhà đường Điện Biên Phủ"),
+            new Market("Cần Thơ", "TP. Hồ Chí Minh", "Phú Nhuận", 10.7991, 106.6802,
+                    "Cổng công viên Gia Định", "Sảnh văn phòng đường Phan Xích Long"),
+            new Market("Hải Phòng", "TP. Hồ Chí Minh", "Quận 7", 10.7297, 106.7218,
+                    "Cổng công viên Cảnh Đồi", "Quầy bảo vệ tòa nhà đường Nguyễn Thị Thập"));
 
     private static final List<Garment> WARDROBE = List.of(
             new Garment("Áo sơ mi linen tay dài", "Muji", "Áo", "M", "Trắng kem", 235, 690,
@@ -59,7 +64,7 @@ final class MarketplaceSeedFixture {
             Blazer Mango màu kem, vai 39 cm. Thân có lót, cúc trước và cúc tay đầy đủ.|Form này hơi nghiêm so với đồ mình hay mặc.|Đầm hoa xanh cổ vuông, dáng ôm nhẹ ở eo, có khóa sau. Mình cao 1m62 mặc qua gối một chút.|Tủ hết chỗ treo váy dài.|Mình tới phố sách sau giờ tan làm, tầm 18h.
             Sơ mi linen Muji, tay dài gập lên vẫn đẹp. Vải kem hơi xuyên sáng nên mình mặc thêm áo lót mỏng.|Ít mặc sơ mi sau khi chuyển sang làm tại nhà.|Hoodie xám có hai túi trước, khóa trơn. Nỉ mặt trong mềm và đã giặt sạch.|Mình giữ lại chiếc màu đen, pass chiếc xám.|Mình nhận được chiều nay, bạn báo khi gửi nhé.
             Jeans Uniqlo ống đứng, xanh chàm hơi bạc ở đùi. Eo 72 cm, chiều dài đo từ cạp là 98 cm.|Chiều dài hơi thừa với mình, chưa đem đi cắt.|Thun cotton trắng cổ tròn, dài 64 cm. Cổ vẫn ôm, thân áo phẳng, không in hình.|Đổi sang size lớn để mặc rộng hơn.|Giờ hành chính gửi ở sảnh Trần Phú giúp mình.
-            Đầm hoa Zara cổ vuông, màu xanh nhạt. Có lót, phần vai không co giãn, hợp người thường mặc S.|Lưng hơi chật nên mình pass lại.|Váy tennis trắng có quần lót liền. Ly còn đứng sau khi phơi, eo đo ngang 32 cm.|Mình không còn đi đánh tennis đều.|Mình hẹn ở cổng chợ Hàn phía Trần Phú nhé.
+            Đầm hoa Zara cổ vuông, màu xanh nhạt. Có lót, phần vai không co giãn, hợp người thường mặc S.|Lưng hơi chật nên mình pass lại.|Váy tennis trắng có quần lót liền. Ly còn đứng sau khi phơi, eo đo ngang 32 cm.|Mình không còn đi đánh tennis đều.|Mình hẹn ở cổng khu du lịch Văn Thánh nhé.
             Hoodie có khóa kéo và mũ hai lớp. Size L, ngang 57 cm, mặc rộng với người mặc M.|Đặt nhầm size cho em, thử ở nhà rồi cất tủ.|Len cổ lọ Uniqlo màu be, dệt mỏng, bo cổ không bai. Có thể mặc dưới blazer.|Mình chuyển vào chỗ thời tiết nóng hơn.|Để mình nhận vào sáng mai nếu kịp gửi.
             Áo thun H&M trắng ngà, cotton hơi dày. Phần cổ trong đã giặt sạch, hợp phối quần jeans xanh.|Mình thích áo ngắn hơn một chút.|Quần COS ống suông, cạp cao, hai túi trước nằm phẳng. Eo đo ngang 36 cm.|Mua theo size cũ, giờ mặc hơi rộng.|
             Váy tennis H&M màu trắng, eo 65 cm. Nếp ly nhỏ, quần lót liền cùng màu.|Mình mua thêm một chiếc đen dễ phối hơn.|Váy hai dây Mango, đỏ sẫm, chiều dài 104 cm tính cả dây. Dây vai và đường may nách còn chắc.|Mua để chụp hình, dùng xong cất trong túi áo.|Mình đứng gần lối xuống bến, khoảng 7 giờ tối.
@@ -82,7 +87,7 @@ final class MarketplaceSeedFixture {
         var albumNumbers = new HashMap<String, Integer>();
         for (int marketIndex = 0; marketIndex < MARKETS.size(); marketIndex++) {
             Market market = MARKETS.get(marketIndex);
-            var local = accounts.stream().filter(account -> account.locationLabel().equals(market.city())).toList();
+            var local = accounts.stream().filter(account -> account.locationLabel().equals(market.accountCity())).toList();
             List<Integer> sellerIndexes = List.of(0, 1, 2, local.size() - 2, local.size() - 1);
             for (int position = 0; position < sellerIndexes.size(); position++) {
                 int index = activities.size();
@@ -112,7 +117,8 @@ final class MarketplaceSeedFixture {
                     Market market, Listing listing, Listing boostListing,
                     DeliveryType deliveryType, OrderStatus status, String buyerNote) {}
 
-    record Market(String city, String district, double latitude, double longitude, String meetup, String receivingPoint) {
+    record Market(String accountCity, String city, String district, double latitude, double longitude,
+                  String meetup, String receivingPoint) {
         String label() { return district + ", " + city; }
     }
 

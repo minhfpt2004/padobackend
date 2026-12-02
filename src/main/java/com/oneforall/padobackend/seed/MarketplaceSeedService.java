@@ -36,6 +36,7 @@ import static java.util.stream.Collectors.toMap;
 public class MarketplaceSeedService {
     static final String MARKER = "SEED:" + MarketplaceSeedFixture.BATCH_ID;
     static final String PRESENTATION_MARKER = MARKER + ":PRESENTATION";
+    static final String LOCATION_MARKER = MARKER + ":HCMC-LOCATIONS";
 
     private final Environment environment;
     private final JdbcTemplate jdbc;
@@ -86,6 +87,43 @@ public class MarketplaceSeedService {
         return seedBatch(false);
     }
 
+    /** Updates only the already-recorded marketplace batch; safe for the explicit shared-database gate. */
+    @Transactional
+    public int refreshExistingLocations() {
+        if (!migrations.existsById(MARKER)) {
+            throw new IllegalStateException("Marketplace seed location refresh requires the recorded batch");
+        }
+        if (migrations.existsById(LOCATION_MARKER)) return 0;
+
+        var activities = MarketplaceSeedFixture.activities();
+        var emails = activities.stream().flatMap(activity -> Stream.of(
+                activity.buyer().email(), activity.seller().email())).distinct().toList();
+        var accounts = users.findByCanonicalEmails(emails)
+                .stream().collect(toMap(User::getEmail, identity()));
+        if (activities.stream().anyMatch(activity -> !accounts.containsKey(activity.buyer().email())
+                || !accounts.containsKey(activity.seller().email()))) {
+            throw new IllegalStateException("Marketplace seed accounts are missing");
+        }
+
+        var orderRows = ledger.findByIdempotencyKeyIn(activities.stream().map(activity -> orderScope(
+                activity.number(), accounts.get(activity.buyer().email()).getId())).toList());
+        var boostRows = boosts.findByOperationKeyStartingWith(MarketplaceSeedFixture.BOOST_KEY_PREFIX);
+        if (orderRows.size() != activities.size() || boostRows.size() != activities.size()) {
+            throw new IllegalStateException("Marketplace seed location refresh found an unexpected batch size");
+        }
+        var ordersByScope = orderRows.stream().collect(toMap(FinancialTransaction::getIdempotencyKey, identity()));
+        var boostsByKey = boostRows.stream().collect(toMap(BoostLedgerEntry::getOperationKey, identity()));
+        for (var activity : activities) {
+            var buyer = accounts.get(activity.buyer().email());
+            var seller = accounts.get(activity.seller().email());
+            refreshActivity(activity, buyer, seller, ordersByScope.get(orderScope(activity.number(), buyer.getId())),
+                    boostsByKey.get(boostKey(activity.number())), false, true);
+        }
+        recordLocations();
+        return activities.stream().mapToInt(activity ->
+                activity.listing().equals(activity.boostListing()) ? 1 : 2).sum();
+    }
+
     private Result seedBatch(boolean refreshLocalCopy) {
         // Share the membership seed's catalog lock before reading either batch marker.
         if (plans.findByCodeInOrderByCodeAsc(List.of("FREE")).isEmpty()
@@ -111,16 +149,19 @@ public class MarketplaceSeedService {
             if (orderCount != activities.size() || boostCount != activities.size()) {
                 throw new IllegalStateException("Marketplace seed counts differ from the recorded batch");
             }
-            if (refreshLocalCopy && !migrations.existsById(PRESENTATION_MARKER)) {
+            boolean refreshPresentation = refreshLocalCopy && !migrations.existsById(PRESENTATION_MARKER);
+            boolean refreshLocations = refreshLocalCopy && !migrations.existsById(LOCATION_MARKER);
+            if (refreshPresentation || refreshLocations) {
                 var ordersByScope = orderRows.stream().collect(toMap(FinancialTransaction::getIdempotencyKey, identity()));
                 var boostsByKey = boostRows.stream().collect(toMap(BoostLedgerEntry::getOperationKey, identity()));
                 for (var activity : activities) {
                     var buyer = accounts.get(activity.buyer().email());
                     var seller = accounts.get(activity.seller().email());
                     refreshActivity(activity, buyer, seller, ordersByScope.get(orderScope(activity.number(), buyer.getId())),
-                            boostsByKey.get(boostKey(activity.number())));
+                            boostsByKey.get(boostKey(activity.number())), refreshPresentation, refreshLocations);
                 }
-                recordPresentation();
+                if (refreshPresentation) recordPresentation();
+                if (refreshLocations) recordLocations();
             }
             return new Result(0, 0, 0);
         }
@@ -144,7 +185,10 @@ public class MarketplaceSeedService {
         }
         migrations.save(new AppSchemaMigration(MARKER, clock.instant(),
                 "Simulated %d orders and %d uses of credited Boost".formatted(activities.size(), activities.size())));
-        if (refreshLocalCopy) recordPresentation();
+        if (refreshLocalCopy) {
+            recordPresentation();
+            recordLocations();
+        }
         return new Result(activities.size(), activities.size(), listingCount);
     }
 
@@ -152,11 +196,17 @@ public class MarketplaceSeedService {
         migrations.save(new AppSchemaMigration(PRESENTATION_MARKER, clock.instant(), "Refined marketplace listing and order copy"));
     }
 
+    private void recordLocations() {
+        migrations.save(new AppSchemaMigration(LOCATION_MARKER, clock.instant(),
+                "Moved marketplace seed listing locations to Ho Chi Minh City"));
+    }
+
     private void refreshActivity(MarketplaceSeedFixture.Activity activity, User buyer, User seller,
-                                 FinancialTransaction transaction, BoostLedgerEntry boost) {
-        if (transaction.getReferenceType() != TransactionReferenceType.ORDER
+                                 FinancialTransaction transaction, BoostLedgerEntry boost,
+                                 boolean refreshPresentation, boolean refreshLocations) {
+        if (transaction == null || boost == null || transaction.getReferenceType() != TransactionReferenceType.ORDER
                 || !buyer.getId().equals(transaction.getBuyerId()) || !seller.getId().equals(transaction.getSellerId())
-                || boost == null || !seller.getId().equals(boost.getUserId())) {
+                || !seller.getId().equals(boost.getUserId())) {
             throw new IllegalStateException("Marketplace seed links differ for activity " + activity.number());
         }
         long orderId = transaction.getReferenceId();
@@ -164,10 +214,13 @@ public class MarketplaceSeedService {
                 select product_id from purchase_orders where id = ? and buyer_id = ? and seller_id = ?
                 """, Long.class, orderId, buyer.getId(), seller.getId());
         if (productId == null) throw new IllegalStateException("Marketplace seed listing is missing");
-        refreshListing(productId, seller.getId(), activity.listing());
+        if (refreshPresentation) refreshListingCopy(productId, seller.getId(), activity.listing());
+        if (refreshLocations) refreshListingLocation(productId, seller.getId(), activity.listing());
         if (!activity.listing().equals(activity.boostListing())) {
-            refreshListing(boost.getProductId(), seller.getId(), activity.boostListing());
+            if (refreshPresentation) refreshListingCopy(boost.getProductId(), seller.getId(), activity.boostListing());
+            if (refreshLocations) refreshListingLocation(boost.getProductId(), seller.getId(), activity.boostListing());
         }
+        if (!refreshPresentation) return;
         var previous = orderRequest(activity, buyer, productId, true);
         var current = orderRequest(activity, buyer, productId, false);
         String originalFingerprint = orderFingerprint(activity.number(), buyer.getId(), previous);
@@ -186,13 +239,31 @@ public class MarketplaceSeedService {
         }
     }
 
-    private void refreshListing(long productId, long sellerId, MarketplaceSeedFixture.Listing listing) {
+    private void refreshListingCopy(long productId, long sellerId, MarketplaceSeedFixture.Listing listing) {
         var request = listing.request();
         jdbc.update("""
                 update products set description = ?, reason = ?, version = version + 1
                 where id = ? and owner_id = ? and title = ? and description = ? and reason = ?
                 """, request.description(), request.reason(), productId, sellerId, request.title(),
                 listing.previousDescription(), listing.previousReason());
+    }
+
+    private void refreshListingLocation(long productId, long sellerId, MarketplaceSeedFixture.Listing listing) {
+        var request = listing.request();
+        int changed = jdbc.update("""
+                update products set seller_location = ?, latitude = ?, longitude = ?, version = version + 1
+                where id = ? and owner_id = ? and title = ?
+                  and (seller_location is distinct from ? or latitude is distinct from ? or longitude is distinct from ?)
+                """, request.sellerLocation(), request.latitude(), request.longitude(), productId, sellerId,
+                request.title(), request.sellerLocation(), request.latitude(), request.longitude());
+        if (changed > 1 || (changed == 0 && jdbc.queryForObject("""
+                select count(*) from products
+                where id = ? and owner_id = ? and title = ? and seller_location = ?
+                  and latitude = ? and longitude = ?
+                """, Integer.class, productId, sellerId, request.title(), request.sellerLocation(),
+                request.latitude(), request.longitude()) != 1)) {
+            throw new IllegalStateException("Marketplace seed location does not match product " + productId);
+        }
     }
 
     static String orderFingerprint(int number, long buyerId, CreateOrderRequest request) {

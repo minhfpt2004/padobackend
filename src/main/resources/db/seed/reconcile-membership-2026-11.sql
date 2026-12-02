@@ -49,10 +49,7 @@ invalid_links as (
     where u.id is null or t.id is null or e.transaction_type is null
        or p.user_email is distinct from u.email
        or p.payment_code not like 'PADOSEED202611V1%'
-       or t.idempotency_key is distinct from 'SEED:MEMBERSHIP:2026-11:v1:' ||
-          replace(lower(translate(normalize(u.display_name, NFD),
-              U&'\0110\0111\0300\0301\0303\0309\0323\0302\0306\031B', 'dd')), ' ', '.') ||
-          '@membership-2026-11-v1.seed.pado.test'
+       or t.idempotency_key not like 'SEED:MEMBERSHIP:2026-11:v1:%'
        or t.transaction_code is distinct from 'TX-PAY-' || p.id
        or p.status is distinct from 'PAID' or t.status is distinct from 'SUCCEEDED'
        or p.mock_payment is distinct from true or p.payment_method is distinct from 'QR'
@@ -73,6 +70,8 @@ invalid_memberships as (
     left join expected_plans e on e.plan_code = p.plan_code
     where p.id is null or e.transaction_type is null
        or nullif(btrim(u.display_name), '') is null
+       or u.customer_code !~ '^KH[0-9]{3}$'
+       or nullif(btrim(u.username), '') is null
        or u.membership_plan_code is distinct from case when p.plan_code = 'BOOST' then 'FREE' else p.plan_code end
        or u.boost_balance is distinct from (select coalesce(sum(b.delta), 0)
                                             from public.boost_ledger_entries b where b.user_id = u.id)
@@ -118,6 +117,10 @@ invalid_notifications as (
 ),
 duplicate_groups as (
     select lower(email) as duplicate_key from seed_users group by lower(email) having count(*) > 1
+    union all
+    select customer_code from seed_users group by customer_code having count(*) > 1
+    union all
+    select lower(username) from seed_users group by lower(username) having count(*) > 1
     union all
     select user_id::text from seed_payments group by user_id having count(*) > 1
     union all
